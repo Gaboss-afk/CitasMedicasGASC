@@ -1,1 +1,142 @@
-<p>citas-component works!</p>
+<mat-card class="bg-black" appearance="outlined">
+  <div class="p-6 bg-white border-4 border-gray-200 rounded-lg shadow-sm">
+    <mat-card-header class="bg-gray-200 h-13 justify-center">
+      <mat-card-title class="font-extrabold! text-[1.5rem]!">Catálogo de Citas</mat-card-title>
+    </mat-card-header>
+    <mat-card-content class="relative overflow-x-auto shadow-sm sm:rounded-lg">
+      @if (esAdmin()) {
+        <mat-expansion-panel
+          [expanded]="panelFiltroAbierto()"
+          hideToggle
+          (opened)="panelFiltroAbierto.set(true)"
+          (closed)="panelFiltroAbierto.set(false); onFilterClose()"
+          class="mb-2! mt-2!"
+        >
+          <mat-expansion-panel-header>
+            <mat-panel-title>
+              Filtrar - Click para {{ panelFiltroAbierto() ? 'cerrar' : 'abrir' }}
+            </mat-panel-title>
+          </mat-expansion-panel-header>
+          <mat-panel-description>
+            @if (errorCatalogos()) {
+              <p class="text-red-700" role="alert">{{ errorCatalogos() }}</p>
+            }
+            @if (cargandoCatalogos()) {
+              <p aria-live="polite">Cargando médicos y pacientes...</p>
+            }
+
+            <mat-form-field class="example-full-width">
+              <mat-label>Estado</mat-label>
+              <mat-select [formField]="frmFiltro.estado" (selectionChange)="onFilterChange()">
+                <mat-option value="">Todos</mat-option>
+                <mat-option value="Programada">Programada</mat-option>
+                <mat-option value="Completada">Completada</mat-option>
+                <mat-option value="Cancelada">Cancelada</mat-option>
+              </mat-select>
+            </mat-form-field>
+
+            <mat-form-field class="example-full-width">
+              <mat-label>Médico</mat-label>
+              <mat-select [formField]="frmFiltro.medico_id" (selectionChange)="onFilterChange()">
+                <mat-option [value]="null">Todos</mat-option>
+                @for (medico of medicos(); track medico.id) {
+                  <mat-option [value]="medico.id">{{ medico.nombre_completo }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+
+            <mat-form-field class="example-full-width">
+              <mat-label>Paciente</mat-label>
+              <mat-select [formField]="frmFiltro.paciente_id" (selectionChange)="onFilterChange()">
+                <mat-option [value]="null">Todos</mat-option>
+                @for (paciente of pacientes(); track paciente.id) {
+                  <mat-option [value]="paciente.id">
+                    {{ paciente.nombre_completo }} ({{ paciente.cedula }})
+                  </mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+
+            <mat-form-field class="example-full-width">
+              <mat-label>Fecha desde</mat-label>
+              <input matInput type="date" [formField]="frmFiltro.fecha_inicio" (change)="onFilterChange()" />
+            </mat-form-field>
+
+            <mat-form-field class="example-full-width">
+              <mat-label>Fecha hasta</mat-label>
+              <input matInput type="date" [formField]="frmFiltro.fecha_fin" (change)="onFilterChange()" />
+            </mat-form-field>
+          </mat-panel-description>
+        </mat-expansion-panel>
+      }
+
+      <table mat-table [dataSource]="citas()" class="mat-shadow-2 w-full min-w-\[760px\]">
+        <ng-container matColumnDef="id">
+          <th mat-header-cell *matHeaderCellDef>Id.</th>
+          <td mat-cell *matCellDef="let cita">{{ cita.id }}</td>
+        </ng-container>
+
+        <ng-container matColumnDef="fecha_hora">
+          <th mat-header-cell *matHeaderCellDef>Fecha y hora</th>
+          <td mat-cell *matCellDef="let cita">{{ cita.fecha_hora }}</td>
+        </ng-container>
+
+        <ng-container matColumnDef="medico_nombre">
+          <th mat-header-cell *matHeaderCellDef>Médico</th>
+          <td mat-cell *matCellDef="let cita">{{ cita.medico_nombre }}</td>
+        </ng-container>
+
+        <ng-container matColumnDef="paciente_nombre">
+          <th mat-header-cell *matHeaderCellDef>Paciente</th>
+          <td mat-cell *matCellDef="let cita">{{ cita.paciente_nombre }}</td>
+        </ng-container>
+
+        <ng-container matColumnDef="motivo">
+          <th mat-header-cell *matHeaderCellDef>Motivo</th>
+          <td mat-cell *matCellDef="let cita">{{ cita.motivo || '—' }}</td>
+        </ng-container>
+
+        <ng-container matColumnDef="estado">
+          <th mat-header-cell *matHeaderCellDef>Estado</th>
+          <td mat-cell *matCellDef="let cita">
+            <span class="estado {{ cita.estado.toLowerCase() }}">{{ cita.estado }}</span>
+          </td>
+        </ng-container>
+
+        <tr mat-header-row *matHeaderRowDef="columnas"></tr>
+        <tr mat-row *matRowDef="let row; columns: columnas"></tr>
+      </table>
+
+      @if (srvCitas.citas.isLoading()) {
+        <p class="status-message" aria-live="polite">Cargando citas...</p>
+      }
+      @if (errorCarga()) {
+        <p class="status-message error-message" role="alert">{{ errorCarga() }}</p>
+      }
+      @if (!srvCitas.citas.isLoading() && citas().length === 0 && !errorCarga()) {
+        <p class="status-message">No hay citas para mostrar.</p>
+      }
+
+      @if (esAdmin()) {
+        <mat-paginator
+          [length]="totalCitas()"
+          [pageIndex]="pageIndex()"
+          [pageSize]="pageSize()"
+          [pageSizeOptions]="opcionesPagina"
+          (page)="onPage($event)"
+          showFirstLastButtons
+          aria-label="Seleccionar página de citas"
+        />
+      }
+    </mat-card-content>
+  </div>
+  <mat-card-footer class="flex justify-end p-3">
+    @if (esAdmin()) {
+      <button matFab extended (click)="toggleFiltro()" class="mr-2">
+        {{ panelFiltroAbierto() ? 'Ocultar filtro' : 'Filtrar' }}
+        <mat-icon>filter_list</mat-icon>
+      </button>
+    }
+    <button matFab extended (click)="onPrint()">Imprimir <mat-icon>printer</mat-icon></button>
+  </mat-card-footer>
+</mat-card>
