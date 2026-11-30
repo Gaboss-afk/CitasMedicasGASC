@@ -4,30 +4,45 @@ declare(strict_types=1);
 
 namespace App\controllers;
 
-use Illuminate\Database\QueryException;
 use App\Models\CitasModel;
+use DateTimeImmutable;
+use Illuminate\Database\QueryException;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
-class Citas
+final class Citas
 {
-    
-
-    public function __construct(private ContainerInterface $container)   {  }
+    public function __construct(private ContainerInterface $container)
+    {
+    }
 
     public function create(Request $request, Response $response, array $args): Response
     {
-        $eloquent = $this->container->get('eloquent');
         $data = $request->getParsedBody();
         $data = is_array($data) ? $data : [];
+        $patientId = filter_var($data['paciente_id'] ?? null, FILTER_VALIDATE_INT);
+        $doctorId = filter_var($data['medico_id'] ?? null, FILTER_VALIDATE_INT);
+        $dateTime = $data['fecha_hora'] ?? null;
+        $reason = $data['motivo'] ?? null;
 
-        $patientId = $data['paciente_id'] ?? null;
-        $doctorId = $data['medico_id'] ?? null;
-        $dateTime = trim((string) ($data['fecha_hora'] ?? ''));
-        $reason = isset($data['motivo']) ? trim((string) $data['motivo']) : null;
-        if ($reason !== null && $reason === '') {
-            $reason = null;
+        if ($patientId === false || $patientId < 1 || $doctorId === false || $doctorId < 1) {
+            return $this->json($response, ['error' => 'El paciente y el médico deben ser válidos.'], 422);
+        }
+        if (!is_string($dateTime) || !$this->isValidDateTime($dateTime)) {
+            return $this->json($response, ['error' => 'La fecha debe tener el formato Y-m-d H:i:s.'], 422);
+        }
+        if ($this->isInThePast($dateTime)) {
+            return $this->json($response, ['error' => 'La fecha y hora de la cita deben ser futuras.'], 422);
+        }
+        if (($reason !== null && !is_string($reason)) || (is_string($reason) && mb_strlen($reason) > 500)) {
+            return $this->json($response, ['error' => 'El motivo debe ser texto de máximo 500 caracteres o null.'], 422);
+        }
+
+        $eloquent = $this->container->get('eloquent');
+        $conflict = $this->findConflict($patientId, $doctorId, $dateTime);
+        if ($conflict !== null) {
+            return $this->conflictResponse($response, $conflict);
         }
 
         try {
@@ -38,16 +53,20 @@ class Citas
             $result = $eloquent->connection()->selectOne('SELECT @resultado AS resultado');
             $message = (string) ($result->resultado ?? '');
         } catch (QueryException $exception) {
-            if ($this->esDuplicado($exception)) {
-                return $this->json($response, ['error' => 'El médico ya tiene una cita programada en ese horario.'], 409);
+            if ($this->isDuplicate($exception)) {
+                return $this->conflictResponse($response, $this->duplicateType($exception));
             }
-            return $this->json($response, [
-                'error' => 'No fue posible agendar la cita. Verifique que el paciente y el médico existan.',
-            ], 422);
+            if ($this->isForeignKeyViolation($exception)) {
+                return $this->json($response, [
+                    'error' => 'No fue posible agendar la cita. Verifique que el paciente y el médico existan.',
+                ], 422);
+            }
+            throw $exception;
         }
 
         if (str_starts_with($message, 'Error:')) {
-            return $this->json($response, ['error' => $message], 409);
+            $conflict = str_contains($message, 'paciente') ? 'paciente' : 'medico';
+            return $this->conflictResponse($response, $conflict);
         }
 
         return $this->json($response, ['message' => $message], 201);
@@ -65,6 +84,7 @@ class Citas
         $status = sizeOf($citas) > 0 ? 200 : 404;
         return $this->json($response, ['data' => $citas], $status);
     }
+
     public function readMedico(Request $request, Response $response, array $args): Response
     {
         $doctorId = $args['id'] ?? $request->getQueryParams()['medico_id'] ?? null;
@@ -80,59 +100,165 @@ class Citas
 
     public function update(Request $request, Response $response, array $args): Response
     {
+        $id = filter_var($args['id'] ?? null, FILTER_VALIDATE_INT);
+        if ($id === false || $id < 1) {
+            return $this->json($response, ['error' => 'El identificador de la cita debe ser un entero positivo.'], 422);
+        }
+
         $eloquent = $this->container->get('eloquent');
-        $cita = CitasModel::find($args['id'] ?? null);
-        if ($cita === null) {
+        if (CitasModel::find($id) === null) {
             return $this->json($response, ['error' => 'Cita no encontrada.'], 404);
         }
 
         $data = $request->getParsedBody();
         $data = is_array($data) ? $data : [];
-        $changes = array_intersect_key($data, array_flip(['paciente_id', 'medico_id', 'fecha_hora', 'motivo']));
+        $allowedFields = ['paciente_id', 'medico_id', 'fecha_hora', 'motivo'];
+        $changes = array_intersect_key($data, array_flip($allowedFields));
+        if (array_diff(array_keys($data), $allowedFields) !== [] || $changes === []) {
+            return $this->json($response, ['error' => 'Debe indicar campos válidos para actualizar la cita.'], 422);
+        }
 
-        $updatedDoctorId = $changes['medico_id'] ?? $cita->medico_id;
-        $updatedDateTime = $changes['fecha_hora'] ?? $cita->fecha_hora;
-        if (
-            $cita->estado === 'Programada'
-            && CitasModel::query()
-                ->where('medico_id', $updatedDoctorId)
-                ->where('fecha_hora', $updatedDateTime)
-                ->where('estado', 'Programada')
-                ->where('id', '<>', $cita->id)
-                ->exists()
-        ) {
-            return $this->json($response, ['error' => 'El médico ya tiene una cita programada en ese horario.'], 409);
+        foreach (['paciente_id', 'medico_id'] as $field) {
+            if (array_key_exists($field, $changes)) {
+                $value = filter_var($changes[$field], FILTER_VALIDATE_INT);
+                if ($value === false || $value < 1) {
+                    return $this->json($response, ['error' => 'El paciente y el médico deben ser válidos.'], 422);
+                }
+                $changes[$field] = $value;
+            }
+        }
+
+        if (array_key_exists('fecha_hora', $changes)) {
+            if (!is_string($changes['fecha_hora']) || !$this->isValidDateTime($changes['fecha_hora'])) {
+                return $this->json($response, ['error' => 'La fecha debe tener el formato Y-m-d H:i:s.'], 422);
+            }
+            if ($this->isInThePast($changes['fecha_hora'])) {
+                return $this->json($response, ['error' => 'La fecha y hora de la cita deben ser futuras.'], 422);
+            }
+        }
+
+        if (array_key_exists('motivo', $changes)) {
+            if ($changes['motivo'] !== null && !is_string($changes['motivo'])) {
+                return $this->json($response, ['error' => 'El motivo debe ser texto o null.'], 422);
+            }
+            if (is_string($changes['motivo']) && mb_strlen($changes['motivo']) > 500) {
+                return $this->json($response, ['error' => 'El motivo debe tener máximo 500 caracteres.'], 422);
+            }
+            if (is_string($changes['motivo'])) {
+                $changes['motivo'] = trim($changes['motivo']) ?: null;
+            }
         }
 
         try {
-            $cita->fill($changes);
-            $cita->save();
+            $result = $eloquent->connection()->transaction(function () use ($id, $changes): array {
+                $appointment = CitasModel::query()->whereKey($id)->lockForUpdate()->first();
+                if ($appointment === null) {
+                    return ['not_found' => true];
+                }
+                if ($appointment->estado !== 'Programada') {
+                    return ['state_conflict' => true];
+                }
+
+                $patientId = $changes['paciente_id'] ?? $appointment->paciente_id;
+                $doctorId = $changes['medico_id'] ?? $appointment->medico_id;
+                $dateTime = $changes['fecha_hora'] ?? $appointment->fecha_hora;
+                $conflict = $this->findConflict($patientId, $doctorId, $dateTime, $id);
+                if ($conflict !== null) {
+                    return ['slot_conflict' => $conflict];
+                }
+
+                $appointment->fill($changes);
+                $appointment->save();
+                return ['appointment' => $appointment];
+            });
         } catch (QueryException $exception) {
-            if ($this->esDuplicado($exception)) {
-                return $this->json($response, ['error' => 'El médico ya tiene una cita programada en ese horario.'], 409);
+            if ($this->isDuplicate($exception)) {
+                return $this->conflictResponse($response, $this->duplicateType($exception));
             }
-            return $this->json($response, [
-                'error' => 'No fue posible actualizar la cita. Verifique que el paciente y el médico existan.',
-            ], 422);
+            if ($this->isForeignKeyViolation($exception)) {
+                return $this->json($response, ['error' => 'Verifique que el paciente y el médico existan.'], 422);
+            }
+            throw $exception;
         }
 
-        return $this->json($response, ['data' => $cita->toArray()], 200);
+        if ($result['not_found'] ?? false) {
+            return $this->json($response, ['error' => 'Cita no encontrada.'], 404);
+        }
+        if (isset($result['slot_conflict'])) {
+            return $this->conflictResponse($response, $result['slot_conflict']);
+        }
+        if ($result['state_conflict'] ?? false) {
+            return $this->json($response, ['error' => 'Solo se pueden modificar citas programadas.'], 409);
+        }
+        $appointment = $result['appointment'];
+
+        return $this->json($response, ['data' => $appointment->toArray()], 200);
     }
 
-    // 1062 = violación de índice único (uq_cita_medico_horario)
-    private function esDuplicado(QueryException $exception): bool
+    private function findConflict(int $patientId, int $doctorId, string $dateTime, ?int $excludeId = null): ?string
+    {
+        $query = CitasModel::query()
+            ->where('fecha_hora', $dateTime)
+            ->where('estado', 'Programada')
+            ->where(function ($query) use ($patientId, $doctorId): void {
+                $query->where('medico_id', $doctorId)->orWhere('paciente_id', $patientId);
+            });
+        if ($excludeId !== null) {
+            $query->where('id', '<>', $excludeId);
+        }
+
+        $existing = $query->first(['medico_id', 'paciente_id']);
+        if ($existing === null) {
+            return null;
+        }
+
+        return (int) $existing->medico_id === $doctorId ? 'medico' : 'paciente';
+    }
+
+    private function isValidDateTime(string $value): bool
+    {
+        $dateTime = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value);
+        $errors = DateTimeImmutable::getLastErrors();
+
+        return $dateTime !== false
+            && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))
+            && $dateTime->format('Y-m-d H:i:s') === $value;
+    }
+
+    private function isInThePast(string $value): bool
+    {
+        $dateTime = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value);
+        return $dateTime === false || $dateTime <= new DateTimeImmutable('now');
+    }
+
+    private function isDuplicate(QueryException $exception): bool
     {
         return (int) ($exception->errorInfo[1] ?? 0) === 1062;
     }
 
+    private function duplicateType(QueryException $exception): string
+    {
+        return str_contains((string) ($exception->errorInfo[2] ?? ''), 'paciente')
+            ? 'paciente'
+            : 'medico';
+    }
+
+    private function isForeignKeyViolation(QueryException $exception): bool
+    {
+        return (int) ($exception->errorInfo[1] ?? 0) === 1452;
+    }
+
+    private function conflictResponse(Response $response, string $conflict): Response
+    {
+        $subject = $conflict === 'paciente' ? 'El paciente' : 'El médico';
+        return $this->json($response, [
+            'error' => "{$subject} ya tiene una cita programada en ese horario.",
+        ], 409);
+    }
 
     private function json(Response $response, array $payload, int $status): Response
     {
-        $response->getBody()->write(json_encode(
-            $payload,
-            JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
-        ));
-
+        $response->getBody()->write(json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
         return $response
             ->withHeader('Content-Type', 'application/json; charset=utf-8')
             ->withStatus($status);
