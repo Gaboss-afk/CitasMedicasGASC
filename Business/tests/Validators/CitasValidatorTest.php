@@ -29,6 +29,46 @@ final class CitasValidatorTest extends TestCase
         self::assertSame([], $this->validator->validateCreate($appointment));
     }
 
+    public function testRejectsAnAppointmentInThePast(): void
+    {
+        $appointment = $this->validAppointment();
+        $appointment['fecha_hora'] = '2020-01-01 10:00:00';
+
+        self::assertArrayHasKey('fecha_hora', $this->validator->validateCreate($appointment));
+    }
+
+    public function testRejectsDateTimeOutsideTheRequiredFormat(): void
+    {
+        $appointment = $this->validAppointment();
+        $appointment['fecha_hora'] .= 'Z';
+
+        self::assertArrayHasKey('fecha_hora', $this->validator->validateCreate($appointment));
+    }
+
+    public function testRejectsReprogrammingAnAppointmentIntoThePast(): void
+    {
+        self::assertArrayHasKey(
+            'fecha_hora',
+            $this->validator->validateUpdate(['fecha_hora' => '2020-01-01 10:00:00'])
+        );
+    }
+
+    public function testRejectsAReasonLongerThan500Characters(): void
+    {
+        $appointment = $this->validAppointment();
+        $appointment['motivo'] = str_repeat('a', 501);
+
+        self::assertArrayHasKey('motivo', $this->validator->validateCreate($appointment));
+    }
+
+    public function testAcceptsAReasonOfExactly500Characters(): void
+    {
+        $appointment = $this->validAppointment();
+        $appointment['motivo'] = str_repeat('a', 500);
+
+        self::assertSame([], $this->validator->validateCreate($appointment));
+    }
+
     #[DataProvider('invalidCreateFieldProvider')]
     public function testRejectsInvalidAppointmentFields(string $field, mixed $value): void
     {
@@ -65,6 +105,12 @@ final class CitasValidatorTest extends TestCase
 
         self::assertArrayHasKey('id', $errors);
         self::assertArrayHasKey('body', $errors);
+    }
+
+    public function testAcceptsOnlyAValidAppointmentState(): void
+    {
+        self::assertSame([], $this->validator->validateEstado(['estado' => 'Completada']));
+        self::assertArrayHasKey('estado', $this->validator->validateEstado(['estado' => 'Desconocido']));
     }
 
     public function testAcceptsAValidPositiveId(): void
