@@ -72,6 +72,73 @@ final class Citas
         return $this->json($response, ['message' => $message], 201);
     }
 
+    public function filter(Request $request, Response $response, array $args): Response
+    {
+        $offset = filter_var($args['offset'] ?? 0, FILTER_VALIDATE_INT);
+        $limit = filter_var($args['limit'] ?? 20, FILTER_VALIDATE_INT);
+        if ($offset === false || $offset < 0 || $limit === false || $limit < 1 || $limit > 100) {
+            return $this->json($response, [
+                'error' => 'El offset debe ser mayor o igual a 0 y el límite debe estar entre 1 y 100.',
+            ], 422);
+        }
+
+        $params = $request->getQueryParams();
+        $stateValue = $params['estado'] ?? '';
+        if (!is_string($stateValue)) {
+            return $this->json($response, ['error' => 'El estado indicado no es válido.'], 422);
+        }
+        $state = trim($stateValue);
+        if ($state !== '' && !in_array($state, ['Programada', 'Completada', 'Cancelada'], true)) {
+            return $this->json($response, ['error' => 'El estado indicado no es válido.'], 422);
+        }
+
+        $patientId = $this->optionalPositiveId($params['paciente_id'] ?? null);
+        $doctorId = $this->optionalPositiveId($params['medico_id'] ?? null);
+        if ($patientId === false || $doctorId === false) {
+            return $this->json($response, ['error' => 'Los identificadores deben ser enteros positivos.'], 422);
+        }
+
+        $startDate = $this->optionalDate($params['fecha_inicio'] ?? null);
+        $endDate = $this->optionalDate($params['fecha_fin'] ?? null);
+        if ($startDate === false || $endDate === false) {
+            return $this->json($response, ['error' => 'Las fechas deben tener el formato Y-m-d.'], 422);
+        }
+        if ($startDate !== null && $endDate !== null && $startDate > $endDate) {
+            return $this->json($response, ['error' => 'La fecha de inicio no puede ser posterior a la fecha final.'], 422);
+        }
+
+        $query = $this->appointmentsQuery($this->container->get('eloquent'));
+        if ($state !== '') {
+            $query->where('c.estado', $state);
+        }
+        if ($patientId !== null) {
+            $query->where('c.paciente_id', $patientId);
+        }
+        if ($doctorId !== null) {
+            $query->where('c.medico_id', $doctorId);
+        }
+        if ($startDate !== null) {
+            $query->whereDate('c.fecha_hora', '>=', $startDate);
+        }
+        if ($endDate !== null) {
+            $query->whereDate('c.fecha_hora', '<=', $endDate);
+        }
+
+        $total = (clone $query)->count('c.id');
+        $appointments = $query
+            ->orderBy('c.fecha_hora')
+            ->offset($offset)
+            ->limit($limit)
+            ->get()
+            ->map(static fn(object $appointment): array => (array) $appointment)
+            ->all();
+
+        return $this->json($response, [
+            'data' => $appointments,
+            'pagination' => ['offset' => $offset, 'limit' => $limit, 'total' => $total],
+        ], 200);
+    }
+
     public function readPaciente(Request $request, Response $response, array $args): Response
     {
         $patientId = $args['id'] ?? $request->getQueryParams()['paciente_id'] ?? null;
@@ -294,6 +361,23 @@ final class Citas
         return $this->json($response, ['message' => 'Cita eliminada exitosamente.'], 200);
     }
 
+    private function appointmentsQuery(object $eloquent): object
+    {
+        return $eloquent->table('citas as c')
+            ->join('pacientes as p', 'c.paciente_id', '=', 'p.id')
+            ->join('medicos as m', 'c.medico_id', '=', 'm.id')
+            ->select([
+                'c.id',
+                'c.paciente_id',
+                'c.medico_id',
+                'c.fecha_hora',
+                'c.estado',
+                'c.motivo',
+                'p.nombre_completo as paciente_nombre',
+                'm.nombre_completo as medico_nombre',
+            ]);
+    }
+
     private function identityFromQuery(Request $request): ?array
     {
         $params = $request->getQueryParams();
@@ -324,6 +408,40 @@ final class Citas
         }
 
         return (int) $existing->medico_id === $doctorId ? 'medico' : 'paciente';
+    }
+
+    private function optionalPositiveId(mixed $value): int|false|null
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if (!is_int($value) && !is_string($value)) {
+            return false;
+        }
+
+        $id = filter_var($value, FILTER_VALIDATE_INT);
+        return $id !== false && $id > 0 ? $id : false;
+    }
+
+    private function optionalDate(mixed $value): string|false|null
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if (!is_string($value)) {
+            return false;
+        }
+
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+        $errors = DateTimeImmutable::getLastErrors();
+        if ($date === false
+            || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))
+            || $date->format('Y-m-d') !== $value
+        ) {
+            return false;
+        }
+
+        return $value;
     }
 
     private function isValidDateTime(string $value): bool
