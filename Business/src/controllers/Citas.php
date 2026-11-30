@@ -20,6 +20,19 @@ final class Citas
     {
     }
 
+    public function filter(Request $request, Response $response, array $args): Response
+    {
+        $path = 'citas/filter/'
+            . rawurlencode((string) ($args['offset'] ?? ''))
+            . '/'
+            . rawurlencode((string) ($args['limit'] ?? ''));
+
+        return $this->callData(
+            $response,
+            fn() => $this->container->get(DataService::class)->get($path, $request->getQueryParams())
+        );
+    }
+
     public function readPaciente(Request $request, Response $response, array $args): Response
     {
         return $this->readById($response, $args['id'] ?? null, 'paciente_id', 'citas/paciente/');

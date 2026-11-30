@@ -42,6 +42,7 @@ $app->group('/api', function(RouteCollectorProxy $api) use (
         $doctorAndAdmin,
         $doctorAndPatient
     ) {
+        $endpoint->get('/filter/{offset}/{limit}', Citas::class . ':filter')->add($adminOnly);
         $endpoint->get('/paciente/{id}', Citas::class . ':readPaciente')->add($patientAndAdmin);
         $endpoint->get('/medico/{id}', Citas::class . ':readMedico')->add($doctorAndAdmin);
         $endpoint->post('', Citas::class . ':create')->add($adminOnly);
