@@ -2,6 +2,7 @@ import { inject, Injectable, signal } from '@angular/core';
 import { HttpClient, httpResource } from '@angular/common/http';
 import { MedicoCreateInput, MedicoModel } from '../models/medico-model';
 import { environment } from '../../../environments/environment';
+import { Observable } from 'rxjs';
 
 type ParametrosMedico = Record<string, string | number | boolean>;
 const _SERVIDOR = environment.servidor;
@@ -56,6 +57,10 @@ export class MedicoService {
 
   buscarPorId(id: number): void {
     this.medicoId.set(id);
+  }
+
+  listar(): Observable<{ data: MedicoModel[] }> {
+    return this.http.get<{ data: MedicoModel[] }>(`${_SERVIDOR}/medicos`);
   }
 
  guardar(datos: MedicoCreateInput, id?: number) {
