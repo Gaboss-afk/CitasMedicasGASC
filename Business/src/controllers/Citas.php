@@ -33,14 +33,27 @@ final class Citas
         );
     }
 
+    public function misCitas(Request $request, Response $response, array $args): Response
+    {
+        $identity = $this->identity($request);
+        if ($identity === null) {
+            return $this->json($response, ['error' => 'No se pudo identificar al usuario autenticado.'], 403);
+        }
+
+        return $this->callData(
+            $response,
+            fn() => $this->container->get(DataService::class)->get('citas/mis-citas', $identity)
+        );
+    }
+
     public function readPaciente(Request $request, Response $response, array $args): Response
     {
-        return $this->readById($response, $args['id'] ?? null, 'paciente_id', 'citas/paciente/');
+        return $this->readByOwner($request, $response, $args['id'] ?? null, 'paciente_id', 'paciente');
     }
 
     public function readMedico(Request $request, Response $response, array $args): Response
     {
-        return $this->readById($response, $args['id'] ?? null, 'medico_id', 'citas/medico/');
+        return $this->readByOwner($request, $response, $args['id'] ?? null, 'medico_id', 'medico');
     }
 
     public function create(Request $request, Response $response, array $args): Response
@@ -178,27 +191,33 @@ final class Citas
         );
     }
 
-    private function readById(Response $response, mixed $id, string $field, string $path): Response
-    {
-        $errors = (new CitasValidator())->validateId($id, $field);
-        if ($errors !== []) {
-            return $this->json($response, ['errors' => $errors], 422);
-        }
-
-        try {
-            $upstream = $this->container->get(DataService::class)->get($path . rawurlencode((string) $id));
-            return $this->proxyResponse($response, $upstream);
-        } catch (ConnectException) {
-            return $this->json($response, ['error' => 'El servicio de datos no está disponible.'], 502);
-        } catch (RequestException) {
-            return $this->json($response, ['error' => 'No se pudo consultar el servicio de datos.'], 502);
-        }
-    }
-
     private function readBody(Request $request): string
     {
         $request->getBody()->rewind();
         return (string) $request->getBody();
+    }
+
+    private function readByOwner(
+        Request $request,
+        Response $response,
+        mixed $id,
+        string $field,
+        string $path
+    ): Response {
+        if (($errors = (new CitasValidator())->validateId($id, $field)) !== []) {
+            return $this->json($response, ['errors' => $errors], 422);
+        }
+
+        $identity = $this->identity($request);
+        if ($identity === null) {
+            return $this->json($response, ['error' => 'No se pudo identificar al usuario autenticado.'], 403);
+        }
+
+        $dataPath = 'citas/' . $path . '/' . rawurlencode((string) $id);
+        return $this->callData(
+            $response,
+            fn() => $this->container->get(DataService::class)->get($dataPath, $identity)
+        );
     }
 
     private function loadAppointment(Response $response, string $id): array
