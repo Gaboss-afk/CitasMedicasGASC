@@ -1,9 +1,22 @@
 <?php
 namespace App\controllers;
 
+use App\Middleware\RoleMiddleware;
 use Slim\Routing\RouteCollectorProxy;
 
-$app->group('/api', function(RouteCollectorProxy $api) {
+$adminOnly = new RoleMiddleware([1], $app->getResponseFactory());
+$patientAndAdmin = new RoleMiddleware([1, 3], $app->getResponseFactory());
+$doctorAndAdmin = new RoleMiddleware([1, 2], $app->getResponseFactory());
+$doctorAndPatient = new RoleMiddleware([2, 3], $app->getResponseFactory());
+$allRoles = new RoleMiddleware([1, 2, 3], $app->getResponseFactory());
+
+$app->group('/api', function(RouteCollectorProxy $api) use (
+    $adminOnly,
+    $patientAndAdmin,
+    $doctorAndAdmin,
+    $doctorAndPatient,
+    $allRoles
+) {
     $api->group('/auth', function(RouteCollectorProxy $endpoint) {
         $endpoint->post('/login', Auth::class . ':login');
         $endpoint->delete('/loggout/{id}', Auth::class . ':loggout');
@@ -15,18 +28,25 @@ $app->group('/api', function(RouteCollectorProxy $api) {
         $endpoint->post('', Medico::class . ':create');
         $endpoint->put('/{id}', Medico::class . ':update');
         $endpoint->delete('/{id}', Medico::class . ':delete');
-    });
+    })->add($adminOnly);
     $api->group('/pacientes', function(RouteCollectorProxy $endpoint) {
         $endpoint->get('[/{id}]', Paciente::class . ':read');
         $endpoint->get('/filter/{offset}/{limit}', Paciente::class . ':filter');
         $endpoint->post('', Paciente::class . ':create');
         $endpoint->put('/{id}', Paciente::class . ':update');
         $endpoint->delete('/{id}', Paciente::class . ':delete');
-    });
-    $api->group('/citas', function(RouteCollectorProxy $endpoint) {
-        $endpoint->get('/paciente/{id}', Citas::class . ':readPaciente');
-        $endpoint->get('/medico/{id}', Citas::class . ':readMedico');
-        $endpoint->post('', Citas::class . ':create');
-        $endpoint->put('/{id}', Citas::class . ':update');
+    })->add($adminOnly);
+    $api->group('/citas', function(RouteCollectorProxy $endpoint) use (
+        $adminOnly,
+        $patientAndAdmin,
+        $doctorAndAdmin,
+        $doctorAndPatient
+    ) {
+        $endpoint->get('/paciente/{id}', Citas::class . ':readPaciente')->add($patientAndAdmin);
+        $endpoint->get('/medico/{id}', Citas::class . ':readMedico')->add($doctorAndAdmin);
+        $endpoint->post('', Citas::class . ':create')->add($adminOnly);
+        $endpoint->put('/{id}', Citas::class . ':update')->add($adminOnly);
+        $endpoint->patch('/estado/{id}', Citas::class . ':updateEstado')->add($doctorAndAdmin);
+        $endpoint->delete('/{id}', Citas::class . ':delete')->add($adminOnly);
     });
 });
