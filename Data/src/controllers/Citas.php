@@ -195,6 +195,37 @@ final class Citas
         return $this->json($response, ['data' => $appointment->toArray()], 200);
     }
 
+    public function delete(Request $request, Response $response, array $args): Response
+    {
+        $id = filter_var($args['id'] ?? null, FILTER_VALIDATE_INT);
+        if ($id === false || $id < 1) {
+            return $this->json($response, ['error' => 'El identificador de la cita debe ser un entero positivo.'], 422);
+        }
+
+        $eloquent = $this->container->get('eloquent');
+        $result = $eloquent->connection()->transaction(function () use ($id): array {
+            $appointment = CitasModel::query()->whereKey($id)->lockForUpdate()->first();
+            if ($appointment === null) {
+                return ['not_found' => true];
+            }
+            if ($appointment->estado !== 'Cancelada') {
+                return ['state_conflict' => true];
+            }
+
+            $appointment->delete();
+            return ['deleted' => true];
+        });
+
+        if ($result['not_found'] ?? false) {
+            return $this->json($response, ['error' => 'Cita no encontrada.'], 404);
+        }
+        if ($result['state_conflict'] ?? false) {
+            return $this->json($response, ['error' => 'Solo se pueden eliminar citas canceladas.'], 409);
+        }
+
+        return $this->json($response, ['message' => 'Cita eliminada exitosamente.'], 200);
+    }
+
     private function findConflict(int $patientId, int $doctorId, string $dateTime, ?int $excludeId = null): ?string
     {
         $query = CitasModel::query()
