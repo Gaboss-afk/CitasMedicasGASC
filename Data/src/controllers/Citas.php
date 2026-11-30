@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\controllers;
 
 use App\Models\CitasModel;
+use App\Models\Medico as MedicoModel;
+use App\Models\PacienteModel;
 use DateTimeImmutable;
 use Illuminate\Database\QueryException;
 use Psr\Container\ContainerInterface;
@@ -139,30 +141,107 @@ final class Citas
         ], 200);
     }
 
+    public function misCitas(Request $request, Response $response, array $args): Response
+    {
+        $params = $request->getQueryParams();
+        $roleId = filter_var($params['rol_id'] ?? null, FILTER_VALIDATE_INT);
+        $userId = filter_var($params['usuario_id'] ?? null, FILTER_VALIDATE_INT);
+        if (!in_array($roleId, [2, 3], true) || $userId === false || $userId < 1) {
+            return $this->json($response, ['error' => 'No se pudo identificar al usuario.'], 403);
+        }
+
+        $this->container->get('eloquent');
+        if ($roleId === 2) {
+            $profileId = MedicoModel::query()->where('usuario_id', $userId)->value('id');
+            $foreignKey = 'medico_id';
+        } else {
+            $profileId = PacienteModel::query()->where('usuario_id', $userId)->value('id');
+            $foreignKey = 'paciente_id';
+        }
+        if ($profileId === null) {
+            return $this->json($response, ['error' => 'No se encontró el perfil del usuario.'], 404);
+        }
+
+        $appointments = $this->appointmentsQuery($this->container->get('eloquent'))
+            ->where('c.' . $foreignKey, $profileId)
+            ->orderBy('c.fecha_hora')
+            ->get()
+            ->map(static fn(object $appointment): array => (array) $appointment)
+            ->all();
+
+        return $this->json($response, ['data' => $appointments], 200);
+    }
+
     public function readPaciente(Request $request, Response $response, array $args): Response
     {
-        $patientId = $args['id'] ?? $request->getQueryParams()['paciente_id'] ?? null;
+        $patientId = filter_var($args['id'] ?? null, FILTER_VALIDATE_INT);
+        if ($patientId === false || $patientId < 1) {
+            return $this->json($response, ['error' => 'El identificador del paciente debe ser un entero positivo.'], 422);
+        }
 
-        $eloquent = $this->container->get('eloquent');
-        $citas = $eloquent->connection()->select(
-            'CALL sp_obtener_citas_paciente(?)',
-            [$patientId]
-        );
-        $status = sizeOf($citas) > 0 ? 200 : 404;
-        return $this->json($response, ['data' => $citas], $status);
+        $this->container->get('eloquent');
+        if (!$this->authorizeOwner($request, $patientId, 3, PacienteModel::class)) {
+            return $this->json($response, ['error' => 'No tiene permiso para consultar las citas de este paciente.'], 403);
+        }
+
+        $appointments = $this->appointmentsQuery($this->container->get('eloquent'))
+            ->where('c.paciente_id', $patientId)
+            ->orderByDesc('c.fecha_hora')
+            ->get()
+            ->map(static fn(object $appointment): array => (array) $appointment)
+            ->all();
+        if ($appointments === []) {
+            return $this->json($response, ['data' => []], 404);
+        }
+
+        return $this->json($response, ['data' => $appointments], 200);
     }
 
     public function readMedico(Request $request, Response $response, array $args): Response
     {
-        $doctorId = $args['id'] ?? $request->getQueryParams()['medico_id'] ?? null;
+        $doctorId = filter_var($args['id'] ?? null, FILTER_VALIDATE_INT);
+        if ($doctorId === false || $doctorId < 1) {
+            return $this->json($response, ['error' => 'El identificador del médico debe ser un entero positivo.'], 422);
+        }
 
-        $eloquent = $this->container->get('eloquent');
-        $citas = $eloquent->connection()->select(
-            'CALL sp_obtener_citas_medico(?)',
-            [$doctorId]
-        );
-        $status = sizeOf($citas) > 0 ? 200 : 404;
-        return $this->json($response, ['data' => $citas], $status);
+        $this->container->get('eloquent');
+        if (!$this->authorizeOwner($request, $doctorId, 2, MedicoModel::class)) {
+            return $this->json($response, ['error' => 'No tiene permiso para consultar las citas de este médico.'], 403);
+        }
+
+        $appointments = $this->appointmentsQuery($this->container->get('eloquent'))
+            ->where('c.medico_id', $doctorId)
+            ->orderByDesc('c.fecha_hora')
+            ->get()
+            ->map(static fn(object $appointment): array => (array) $appointment)
+            ->all();
+        if ($appointments === []) {
+            return $this->json($response, ['data' => []], 404);
+        }
+
+        return $this->json($response, ['data' => $appointments], 200);
+    }
+
+    public function detail(Request $request, Response $response, array $args): Response
+    {
+        $id = filter_var($args['id'] ?? null, FILTER_VALIDATE_INT);
+        if ($id === false || $id < 1) {
+            return $this->json($response, ['error' => 'El identificador de la cita debe ser un entero positivo.'], 422);
+        }
+
+        $appointment = $this->appointmentsQuery($this->container->get('eloquent'))
+            ->where('c.id', $id)
+            ->addSelect([
+                'p.usuario_id as paciente_usuario_id',
+                'm.usuario_id as medico_usuario_id',
+            ])
+            ->first();
+
+        if ($appointment === null) {
+            return $this->json($response, ['error' => 'Cita no encontrada.'], 404);
+        }
+
+        return $this->json($response, ['data' => (array) $appointment], 200);
     }
 
     public function update(Request $request, Response $response, array $args): Response
@@ -376,6 +455,25 @@ final class Citas
                 'p.nombre_completo as paciente_nombre',
                 'm.nombre_completo as medico_nombre',
             ]);
+    }
+
+    private function authorizeOwner(Request $request, int $profileId, int $expectedRole, string $model): bool
+    {
+        $identity = $this->identityFromQuery($request);
+        if ($identity === null) {
+            return false;
+        }
+        if ($identity['rol_id'] === 1) {
+            return true;
+        }
+        if ($identity['rol_id'] !== $expectedRole) {
+            return false;
+        }
+
+        return $model::query()
+            ->whereKey($profileId)
+            ->where('usuario_id', $identity['usuario_id'])
+            ->exists();
     }
 
     private function identityFromQuery(Request $request): ?array
