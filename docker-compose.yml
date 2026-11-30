@@ -2,6 +2,7 @@ services:
   db:
     image: mysql:9.7
     container_name: base_datos
+    command: ["--default-time-zone=-06:00"]
     environment:
       MYSQL_ROOT_PASSWORD_FILE: /run/secrets/db_password
       MYSQL_DATABASE: citas_medicas

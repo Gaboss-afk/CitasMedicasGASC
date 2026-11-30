@@ -5,6 +5,7 @@ use DI\Container;
 
 require __DIR__ . '/../../vendor/autoload.php';
 
+date_default_timezone_set('America/Costa_Rica');
 
 $dotenv = Dotenv\Dotenv::createImmutable('/var/www/html');
 $dotenv->load();
