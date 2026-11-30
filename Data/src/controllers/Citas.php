@@ -195,6 +195,74 @@ final class Citas
         return $this->json($response, ['data' => $appointment->toArray()], 200);
     }
 
+    public function updateEstado(Request $request, Response $response, array $args): Response
+    {
+        $id = filter_var($args['id'] ?? null, FILTER_VALIDATE_INT);
+        if ($id === false || $id < 1) {
+            return $this->json($response, ['error' => 'El identificador de la cita debe ser un entero positivo.'], 422);
+        }
+        $identity = $this->identityFromQuery($request);
+        if ($identity === null || !in_array($identity['rol_id'], [1, 2], true)) {
+            return $this->json($response, ['error' => 'No tiene permiso para cambiar estados de citas.'], 403);
+        }
+
+        $data = $request->getParsedBody();
+        $data = is_array($data) ? $data : [];
+        $state = $data['estado'] ?? null;
+        if (!is_string($state) || !in_array($state, ['Programada', 'Completada', 'Cancelada'], true)) {
+            return $this->json($response, ['error' => 'Debe indicar un estado válido.'], 422);
+        }
+        if ($identity['rol_id'] === 2 && $state !== 'Completada') {
+            return $this->json($response, ['error' => 'El médico solo puede marcar citas como Completada.'], 403);
+        }
+
+        $eloquent = $this->container->get('eloquent');
+        $result = $eloquent->connection()->transaction(function () use ($id, $identity, $state): array {
+            $appointment = CitasModel::query()
+                ->with('medico')
+                ->whereKey($id)
+                ->lockForUpdate()
+                ->first();
+            if ($appointment === null) {
+                return ['not_found' => true];
+            }
+            if ($identity['rol_id'] === 2 && (int) $appointment->medico->usuario_id !== $identity['usuario_id']) {
+                return ['forbidden' => true];
+            }
+            if ($appointment->estado !== 'Programada') {
+                return ['state_conflict' => true];
+            }
+            $timezone = new \DateTimeZone('America/Costa_Rica');
+            if (
+                $state === 'Completada'
+                && new DateTimeImmutable((string) $appointment->fecha_hora, $timezone)
+                    > new DateTimeImmutable('now', $timezone)
+            ) {
+                return ['date_conflict' => true];
+            }
+
+            $appointment->estado = $state;
+            $appointment->save();
+            return ['appointment' => $appointment];
+        });
+
+        if ($result['not_found'] ?? false) {
+            return $this->json($response, ['error' => 'Cita no encontrada.'], 404);
+        }
+        if ($result['forbidden'] ?? false) {
+            return $this->json($response, ['error' => 'Solo puede cambiar el estado de sus propias citas.'], 403);
+        }
+        if ($result['state_conflict'] ?? false) {
+            return $this->json($response, ['error' => 'Solo se pueden cambiar citas programadas.'], 409);
+        }
+        if ($result['date_conflict'] ?? false) {
+            return $this->json($response, ['error' => 'No se puede completar una cita antes de su fecha y hora.'], 422);
+        }
+        $appointment = $result['appointment'];
+
+        return $this->json($response, ['data' => $appointment->toArray()], 200);
+    }
+
     public function delete(Request $request, Response $response, array $args): Response
     {
         $id = filter_var($args['id'] ?? null, FILTER_VALIDATE_INT);
@@ -224,6 +292,18 @@ final class Citas
         }
 
         return $this->json($response, ['message' => 'Cita eliminada exitosamente.'], 200);
+    }
+
+    private function identityFromQuery(Request $request): ?array
+    {
+        $params = $request->getQueryParams();
+        $userId = filter_var($params['usuario_id'] ?? null, FILTER_VALIDATE_INT);
+        $roleId = filter_var($params['rol_id'] ?? null, FILTER_VALIDATE_INT);
+        if ($userId === false || $userId < 1 || $roleId === false) {
+            return null;
+        }
+
+        return ['usuario_id' => $userId, 'rol_id' => $roleId];
     }
 
     private function findConflict(int $patientId, int $doctorId, string $dateTime, ?int $excludeId = null): ?string
