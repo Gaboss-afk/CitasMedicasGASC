@@ -61,8 +61,9 @@ CREATE TABLE citas (
     slot_activo TINYINT GENERATED ALWAYS AS (IF(estado = 'Programada', 1, NULL)) STORED,
     FOREIGN KEY (paciente_id) REFERENCES pacientes(id),
     FOREIGN KEY (medico_id) REFERENCES medicos(id),
-    -- evita dos citas programadas del mismo médico a la misma hora (incluso con peticiones simultáneas)
-    UNIQUE KEY uq_cita_medico_horario (medico_id, fecha_hora, slot_activo)
+    -- Evita citas programadas simultáneas para médico o paciente.
+    UNIQUE KEY uq_cita_medico_horario (medico_id, fecha_hora, slot_activo),
+    UNIQUE KEY uq_cita_paciente_horario (paciente_id, fecha_hora, slot_activo)
 );
 
 -- Procedimiento Almacenado: Agendar Cita con validación
@@ -75,17 +76,26 @@ CREATE PROCEDURE sp_crear_cita(
     OUT p_resultado VARCHAR(100)
 )
 BEGIN
-    DECLARE v_existe INT;
+    DECLARE v_existe_medico INT;
+    DECLARE v_existe_paciente INT;
 
     -- Verificar que el médico no tenga otra cita en esa hora exacta
-    SELECT COUNT(*) INTO v_existe 
+    SELECT COUNT(*) INTO v_existe_medico
     FROM citas 
     WHERE medico_id = p_medico_id 
       AND fecha_hora = p_fecha_hora 
       AND estado = 'Programada';
 
-    IF v_existe > 0 THEN
+    SELECT COUNT(*) INTO v_existe_paciente
+    FROM citas
+    WHERE paciente_id = p_paciente_id
+      AND fecha_hora = p_fecha_hora
+      AND estado = 'Programada';
+
+    IF v_existe_medico > 0 THEN
         SET p_resultado = 'Error: El médico ya tiene una cita en ese horario.';
+    ELSEIF v_existe_paciente > 0 THEN
+        SET p_resultado = 'Error: El paciente ya tiene una cita en ese horario.';
     ELSE
         INSERT INTO citas (paciente_id, medico_id, fecha_hora, motivo)
         VALUES (p_paciente_id, p_medico_id, p_fecha_hora, p_motivo);
