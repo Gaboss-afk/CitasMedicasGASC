@@ -107,6 +107,64 @@ class Administrador
         ], 200);
     }
 
+    public function create(Request $request, Response $response, array $args): Response
+    {
+        $data = $request->getParsedBody();
+        $data = is_array($data) ? $data : [];
+
+        $name = trim((string) ($data['nombre_completo'] ?? ''));
+        $username = trim((string) ($data['username'] ?? ''));
+        $password = (string) ($data['password'] ?? '');
+        $errors = $this->validateFields($name, $username);
+
+        if (mb_strlen($password) < 8) {
+            $errors['password'] = 'Debe tener al menos 8 caracteres.';
+        }
+        if ($errors !== []) {
+            return $this->json($response, ['errors' => $errors], 422);
+        }
+
+        try {
+            $eloquent = $this->container->get('eloquent');
+            $administrador = $eloquent->connection()->transaction(
+                static function () use ($name, $username, $password): AdministradorModel {
+                    $user = User::create([
+                        'username' => $username,
+                        'password' => password_hash($password, PASSWORD_DEFAULT),
+                        'rol_id' => 1,
+                        'activo' => true,
+                    ]);
+
+                    return AdministradorModel::create([
+                        'usuario_id' => $user->id,
+                        'nombre_completo' => $name,
+                    ]);
+                }
+            );
+        } catch (QueryException $exception) {
+            if ((int) ($exception->errorInfo[1] ?? 0) === 1062) {
+                return $this->json($response, ['error' => 'El nombre de usuario ya está registrado.'], 409);
+            }
+
+            throw $exception;
+        }
+
+        return $this->json($response, ['data' => $administrador->toArray()], 201);
+    }
+
+    private function validateFields(string $name, string $username): array
+    {
+        $errors = [];
+        if ($name === '' || mb_strlen($name) > 150) {
+            $errors['nombre_completo'] = 'Es obligatorio y debe tener máximo 150 caracteres.';
+        }
+        if ($username === '' || mb_strlen($username) > 50) {
+            $errors['username'] = 'Es obligatorio y debe tener máximo 50 caracteres.';
+        }
+
+        return $errors;
+    }
+
     private function json(Response $response, array $payload, int $status): Response
     {
         $response->getBody()->write(json_encode(
