@@ -198,6 +198,35 @@ class Administrador
         return $this->json($response, ['data' => $administrador->toArray()], 200);
     }
 
+    public function delete(Request $request, Response $response, array $args): Response
+    {
+        $id = filter_var($args['id'] ?? null, FILTER_VALIDATE_INT);
+        if ($id === false || $id === null || $id < 1) {
+            return $this->json($response, ['error' => 'El ID del administrativo no es válido.'], 422);
+        }
+
+        $this->container->get('eloquent');
+        $administrador = AdministradorModel::find($id);
+        if ($administrador === null) {
+            return $this->json($response, ['error' => 'Administrativo no encontrado.'], 404);
+        }
+
+        $usuarioId = $administrador->usuario_id;
+        $this->container->get('eloquent')->connection()->transaction(
+            static function () use ($administrador, $usuarioId): void {
+                $administrador->delete();
+                if ($usuarioId !== null) {
+                    $usuario = User::find($usuarioId);
+                    if ($usuario !== null) {
+                        $usuario->delete();
+                    }
+                }
+            }
+        );
+
+        return $this->json($response, ['message' => 'Administrativo eliminado exitosamente.'], 200);
+    }
+
     private function validateFields(string $name, string $username): array
     {
         $errors = [];
