@@ -12,10 +12,13 @@ export const authGuard: CanActivateFn = (route, state) => {
     return false;
   }
 
-  // roles permitidos definidos en app.routes.ts (data: {roles: [...]})
-  const roles = route.data?.['roles'] as number[] | undefined;
-  if (roles && !roles.includes(authService.userActualS().rol_id)) {
-    return router.createUrlTree(['/403']);
+  const allowedRoles = route.data['roles'];
+  if (Array.isArray(allowedRoles)) {
+    const roleId = authService.userActualS().rol_id;
+    if (!Number.isInteger(roleId) || !allowedRoles.includes(roleId)) {
+      return router.createUrlTree(['/403']);
+    }
   }
+
   return true;
 };
