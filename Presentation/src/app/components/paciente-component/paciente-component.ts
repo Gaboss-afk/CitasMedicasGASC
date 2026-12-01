@@ -141,6 +141,33 @@ export class PacienteComponent implements OnInit {
     this.srvPaciente.buscarPorId(id);
   }
 
+  onDelete(paciente: PacienteModel): void {
+    const dialogRef = this.dialog.open(DialogoGeneral, {
+      width: '30vw',
+      maxWidth: '20rem',
+      data: {
+        icono: 'warning',
+        texto: `¿Desea eliminar al paciente ${paciente.nombre_completo}?`,
+        textoAceptar: 'Eliminar',
+        textoCancelar: 'Cancelar',
+      },
+    });
+
+    dialogRef.afterClosed().subscribe((confirmado: boolean) => {
+      if (confirmado !== true) {
+        return;
+      }
+
+      this.srvPaciente.eliminar(paciente.id).subscribe({
+        next: () => {
+          this.resetearFiltro();
+          this.alertar('check', 'Paciente eliminado exitosamente.', 'Aceptar');
+        },
+        error: (error: unknown) => this.alertar('error', this.mensajeError(error), 'Aceptar'),
+      });
+    });
+  }
+
   mostrarDialogo(titulo: string, datos?: PacienteModel, info = false, id?: number): void {
     const dialogRef = this.dialog.open<
       FrmPaciente,
