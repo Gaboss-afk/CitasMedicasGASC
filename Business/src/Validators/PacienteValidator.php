@@ -4,7 +4,6 @@ declare (strict_types=1);
 namespace App\Validators;
 
 use Respect\Validation\ValidatorBuilder as v;
-use Respect\Validation\Exceptions\ValidationException;
 
 final class PacienteValidator {
     private function reglas(): array {
@@ -13,7 +12,7 @@ final class PacienteValidator {
                 'regla' => v::stringType()
                     ->notBlank()
                     ->regex('/^(?:[1-9][0-9]{8}|5[0-9]{11})$/'),
-                'mensaje' => 'La cédula es obligatoria y debe tener 9 caracteres numéricos ó dimex de 12 dígitos iniciando con 5.',
+                'mensaje' => 'La cédula es obligatoria y debe tener 9 dígitos o ser un DIMEX de 12 dígitos iniciado en 5.',
             ],
             'nombre_completo' => [
                 'regla' => v::stringType()
@@ -21,10 +20,6 @@ final class PacienteValidator {
                     ->length(v::between(11, 150))
                     ->regex('/^[A-Za-zÑñÁÉÍÓÚáéíóú]{2,}(?: [A-Za-zÑñÁÉÍÓÚáéíóú]{2,}){1,3}$/u'),
                 'mensaje' => 'El nombre completo es obligatorio y debe tener entre 11 y 150 caracteres, solo letras y espacios.',
-            ],
-            'fecha_nacimiento' => [
-                'regla' => v::date()->notBlank(),
-                'mensaje' => 'La fecha de nacimiento es obligatoria y debe tener un formato válido.',
             ],
             'username' => [
                 'regla' => v::stringType()
@@ -36,7 +31,7 @@ final class PacienteValidator {
             'password' => [
                 'regla' => v::stringType()
                     ->notBlank()
-                    ->length(v::between(8, 64))
+                    ->length(v::between(8, 16))
                     ->regex('/^(?=.*\d)(?=.*[a-z])(?=.*[A-Z])(?=.*[#$@*])[\s\S]{8,16}$/'),
                 'mensaje' => 'La contraseña debe tener entre 8 y 16 caracteres, incluir mayúscula, minúscula, número y un símbolo especial.',
             ],
@@ -50,20 +45,53 @@ final class PacienteValidator {
     }
 
     public function validate(array $data): array {
-        $errores = [];
+        return $this->validateFields(
+            $data,
+            ['cedula', 'nombre_completo', 'fecha_nacimiento', 'username', 'password', 'telefono']
+        );
+    }
 
-        foreach ($this->reglas() as $campo => $config) {
+    public function validateUpdate(array $data): array {
+        $fields = ['cedula', 'nombre_completo', 'fecha_nacimiento', 'telefono'];
+        $presentFields = array_values(array_intersect($fields, array_keys($data)));
+        if ($presentFields === []) {
+            return ['body' => 'Debe enviar al menos un campo de paciente para actualizar.'];
+        }
+
+        return $this->validateFields($data, $presentFields);
+    }
+
+    private function validateFields(array $data, array $fields): array {
+        $errores = [];
+        $rules = $this->reglas();
+
+        foreach ($fields as $campo) {
             $valor = $data[$campo] ?? null;
-            $regla = $config['regla'];
-            $mensaje = $config['mensaje'];
-            if ($campo === 'telefono' && ($valor === null || $valor === "")) {
-                continue; // Permitir que el campo teléfono sea opcional
+            if ($campo === 'fecha_nacimiento') {
+                if (!is_string($valor) || !$this->validDate($valor)) {
+                    $errores[$campo] = 'La fecha de nacimiento debe tener una fecha válida en formato YYYY-MM-DD.';
+                }
+                continue;
             }
-            if ($regla->validate($valor)->hasFailed()) {
-                $errores[$campo] = $mensaje;
+
+            if ($campo === 'telefono' && ($valor === null || $valor === "")) {
+                continue;
+            }
+            $config = $rules[$campo];
+            if (!is_string($valor) || $config['regla']->validate($valor)->hasFailed()) {
+                $errores[$campo] = $config['mensaje'];
             }
         }
 
         return $errores;
+    }
+
+    private function validDate(string $date): bool {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
+            return false;
+        }
+
+        [$year, $month, $day] = array_map('intval', explode('-', $date));
+        return checkdate($month, $day, $year);
     }
 }
