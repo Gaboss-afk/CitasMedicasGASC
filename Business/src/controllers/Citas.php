@@ -58,57 +58,52 @@ final class Citas
 
     public function create(Request $request, Response $response, array $args): Response
     {
-        $body = $this->readBody($request);
-        $data = json_decode($body, true);
-        if (!is_array($data) || json_last_error() !== JSON_ERROR_NONE) {
+        $data = $this->decodeBody($request);
+        if ($data === null) {
             return $this->json($response, ['errors' => ['body' => 'Debe enviar un objeto JSON válido.']], 422);
         }
 
-        $errors = (new CitasValidator())->validateCreate($data);
-        if ($errors !== []) {
+        if (($errors = (new CitasValidator())->validateCreate($data)) !== []) {
             return $this->json($response, ['errors' => $errors], 422);
         }
+
         $body = json_encode($this->normalize($data), JSON_THROW_ON_ERROR);
 
-        try {
-            $upstream = $this->container->get(DataService::class)->post('citas', $body);
-            return $this->proxyResponse($response, $upstream);
-        } catch (ConnectException) {
-            return $this->json($response, ['error' => 'El servicio de datos no está disponible.'], 502);
-        } catch (RequestException) {
-            return $this->json($response, ['error' => 'No se pudo consultar el servicio de datos.'], 502);
-        }
+        return $this->callData(
+            $response,
+            fn() => $this->container->get(DataService::class)->post('citas', $body)
+        );
     }
 
     public function update(Request $request, Response $response, array $args): Response
     {
         $validator = new CitasValidator();
         $id = $args['id'] ?? null;
-        $idErrors = $validator->validateId($id);
-        if ($idErrors !== []) {
-            return $this->json($response, ['errors' => $idErrors], 422);
+        if (($errors = $validator->validateId($id)) !== []) {
+            return $this->json($response, ['errors' => $errors], 422);
         }
 
-        $body = $this->readBody($request);
-        $data = json_decode($body, true);
-        if (!is_array($data) || json_last_error() !== JSON_ERROR_NONE) {
+        $details = $this->loadAppointment($response, (string) $id);
+        if ($details['response'] instanceof Response) {
+            return $details['response'];
+        }
+
+        $data = $this->decodeBody($request);
+        if ($data === null) {
             return $this->json($response, ['errors' => ['body' => 'Debe enviar un objeto JSON válido.']], 422);
         }
 
-        $errors = $validator->validateUpdate($data);
-        if ($errors !== []) {
+        if (($errors = $validator->validateUpdate($data)) !== []) {
             return $this->json($response, ['errors' => $errors], 422);
         }
-        $body = json_encode($this->normalize($data), JSON_THROW_ON_ERROR);
 
-        try {
-            $upstream = $this->container->get(DataService::class)->put('citas/' . rawurlencode((string) $id), $body);
-            return $this->proxyResponse($response, $upstream);
-        } catch (ConnectException) {
-            return $this->json($response, ['error' => 'El servicio de datos no está disponible.'], 502);
-        } catch (RequestException) {
-            return $this->json($response, ['error' => 'No se pudo consultar el servicio de datos.'], 502);
-        }
+        $body = json_encode($this->normalize($data), JSON_THROW_ON_ERROR);
+        $path = 'citas/' . rawurlencode((string) $id);
+
+        return $this->callData(
+            $response,
+            fn() => $this->container->get(DataService::class)->put($path, $body)
+        );
     }
 
     public function updateEstado(Request $request, Response $response, array $args): Response
@@ -189,12 +184,6 @@ final class Citas
             $response,
             fn() => $this->container->get(DataService::class)->delete('citas/' . rawurlencode((string) $id))
         );
-    }
-
-    private function readBody(Request $request): string
-    {
-        $request->getBody()->rewind();
-        return (string) $request->getBody();
     }
 
     private function readByOwner(
@@ -303,9 +292,6 @@ final class Citas
             }
         }
 
-        if (array_key_exists('fecha_hora', $data)) {
-            $data['fecha_hora'] = trim($data['fecha_hora']);
-        }
         if (isset($data['motivo'])) {
             $data['motivo'] = trim($data['motivo']);
             if ($data['motivo'] === '') {
