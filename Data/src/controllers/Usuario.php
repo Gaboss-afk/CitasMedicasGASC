@@ -53,6 +53,33 @@ class Usuario
         return $this->json($response, ['message' => 'Contraseña actualizada correctamente.'], 200);
     }
 
+    public function resetPassword(Request $request, Response $response, array $args): Response
+    {
+        $id = $this->userId($args);
+        if ($id === null) {
+            return $this->json($response, ['error' => 'El ID del usuario no es válido.'], 422);
+        }
+
+        $data = $request->getParsedBody();
+        $data = is_array($data) ? $data : [];
+        $new = is_string($data['new_password'] ?? null) ? $data['new_password'] : '';
+        $passwordError = $this->passwordError($new);
+        if ($passwordError !== null) {
+            return $this->json($response, ['errors' => ['new_password' => $passwordError]], 422);
+        }
+
+        $this->container->get('eloquent');
+        $user = User::find($id);
+        if ($user === null) {
+            return $this->json($response, ['error' => 'Usuario no encontrado.'], 404);
+        }
+
+        $user->password = password_hash($new, PASSWORD_DEFAULT);
+        $user->save();
+
+        return $this->json($response, ['message' => 'Contraseña restablecida correctamente.'], 200);
+    }
+
     private function userId(array $args): ?int
     {
         $id = filter_var($args['id'] ?? null, FILTER_VALIDATE_INT);
