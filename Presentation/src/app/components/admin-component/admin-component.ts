@@ -13,8 +13,10 @@ import { MatTableModule } from '@angular/material/table';
 import { AdministradorInput, AdministradorModel } from '../../shared/models/administrador-model';
 import { AdministradorService } from '../../shared/services/administrador-service';
 import { PrintService } from '../../shared/services/print.service';
+import { UsuarioService } from '../../shared/services/usuario-service';
 import { DialogoGeneral } from '../forms/dialogo-general/dialogo-general';
 import { FrmAdministrador } from '../forms/frm-administrador/frm-administrador';
+import { FrmResetPassword } from '../forms/frm-reset-password/frm-reset-password';
 
 type FilterForm = {
   nombre: string;
@@ -40,6 +42,7 @@ type FilterForm = {
 export class AdminComponent implements OnInit {
   private readonly srvPrint = inject(PrintService);
   readonly srvAdministrador = inject(AdministradorService);
+  private readonly srvUsuario = inject(UsuarioService);
   private readonly dialog = inject(MatDialog);
 
   private readonly filtro = { nombre: '' };
@@ -126,6 +129,36 @@ export class AdminComponent implements OnInit {
     }
     this.buscarID.set(id);
     this.srvAdministrador.buscarPorId(id);
+  }
+
+  onResetPassw(administrador: AdministradorModel): void {
+    const usuarioId = administrador.usuario_id;
+    if (usuarioId === undefined) {
+      this.alertar('error', 'No se encontró la cuenta de usuario asociada.', 'Aceptar');
+      return;
+    }
+
+    const dialogRef = this.dialog.open<
+      FrmResetPassword,
+      { title: string },
+      string | false | undefined
+    >(FrmResetPassword, {
+      width: '30vw',
+      maxWidth: '20rem',
+      data: { title: 'Resetear contraseña del administrativo' },
+      disableClose: true,
+    });
+
+    dialogRef.afterClosed().subscribe((temporaryPassword) => {
+      if (typeof temporaryPassword !== 'string') {
+        return;
+      }
+
+      this.srvUsuario.resetPassword(usuarioId, temporaryPassword).subscribe({
+        next: () => this.alertar('check', 'La contraseña del administrativo se reseteó correctamente.', 'Aceptar'),
+        error: (error: unknown) => this.alertar('error', this.mensajeError(error), 'Aceptar'),
+      });
+    });
   }
 
   onDelete(administrador: AdministradorModel): void {
