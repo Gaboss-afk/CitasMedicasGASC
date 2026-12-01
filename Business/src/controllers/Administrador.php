@@ -84,6 +84,49 @@ class Administrador
         }
     }
 
+    public function update(Request $request, Response $response, array $args): Response
+    {
+        $id = filter_var($args['id'] ?? null, FILTER_VALIDATE_INT);
+        if ($id === false || $id === null || $id < 1) {
+            return $this->json($response, ['error' => 'El ID del administrativo no es válido.'], 422);
+        }
+
+        try {
+            $data = $this->readJsonBody($request, $response);
+            if ($data instanceof Response) {
+                return $data;
+            }
+
+            $errors = (new AdministradorValidator())->validateUpdate($data);
+            if ($errors !== []) {
+                return $this->json($response, ['errors' => $errors], 422);
+            }
+
+            $dataService = $this->container->get(DataService::class);
+            $existing = $dataService->get('administradores/' . $id);
+            if ($existing->getStatusCode() !== 200) {
+                return $this->proxy($response, $existing);
+            }
+
+            $duplicate = $this->usernameAlreadyExists($dataService, $data['username'], $id, $response);
+            if ($duplicate instanceof Response) {
+                return $duplicate;
+            }
+            if ($duplicate) {
+                return $this->json($response, ['error' => 'El nombre de usuario ya está registrado.'], 409);
+            }
+
+            $body = json_encode($data, JSON_THROW_ON_ERROR);
+            return $this->proxy($response, $dataService->put('administradores/' . $id, $body));
+        } catch (ConnectException) {
+            return $this->json($response, ['error' => 'El servicio de datos no está disponible.'], 502);
+        } catch (RequestException) {
+            return $this->json($response, ['error' => 'No se pudo consultar el servicio de datos.'], 502);
+        } catch (JsonException) {
+            return $this->json($response, ['error' => 'No se pudo procesar la respuesta del servicio de datos.'], 502);
+        }
+    }
+
     private function readJsonBody(Request $request, Response $response): array|Response
     {
         $request->getBody()->rewind();
