@@ -50,6 +50,81 @@ class Administrador
         }
     }
 
+    public function create(Request $request, Response $response, array $args): Response
+    {
+        try {
+            $data = $this->readJsonBody($request, $response);
+            if ($data instanceof Response) {
+                return $data;
+            }
+
+            $validator = new AdministradorValidator();
+            $errors = $validator->validateCreate($data);
+            if ($errors !== []) {
+                return $this->json($response, ['errors' => $errors], 422);
+            }
+
+            $dataService = $this->container->get(DataService::class);
+            $duplicate = $this->usernameAlreadyExists($dataService, $data['username'], null, $response);
+            if ($duplicate instanceof Response) {
+                return $duplicate;
+            }
+            if ($duplicate) {
+                return $this->json($response, ['error' => 'El nombre de usuario ya está registrado.'], 409);
+            }
+
+            $body = json_encode($data, JSON_THROW_ON_ERROR);
+            return $this->proxy($response, $dataService->post('administradores', $body));
+        } catch (ConnectException) {
+            return $this->json($response, ['error' => 'El servicio de datos no está disponible.'], 502);
+        } catch (RequestException) {
+            return $this->json($response, ['error' => 'No se pudo consultar el servicio de datos.'], 502);
+        } catch (JsonException) {
+            return $this->json($response, ['error' => 'No se pudo procesar la respuesta del servicio de datos.'], 502);
+        }
+    }
+
+    private function readJsonBody(Request $request, Response $response): array|Response
+    {
+        $request->getBody()->rewind();
+        $data = json_decode((string) $request->getBody(), true);
+        if (!is_array($data) || json_last_error() !== JSON_ERROR_NONE) {
+            return $this->json($response, ['errors' => ['body' => 'Debe enviar un objeto JSON válido.']], 422);
+        }
+
+        return $data;
+    }
+
+    private function usernameAlreadyExists(
+        DataService $dataService,
+        string $username,
+        ?int $ignoreId,
+        Response $response
+    ): bool|Response {
+        $lookup = $dataService->get('administradores/filter/0/10', ['username' => $username]);
+        if ($lookup->getStatusCode() !== 200) {
+            return $this->proxy($response, $lookup);
+        }
+
+        try {
+            $payload = json_decode((string) $lookup->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return $this->json($response, ['error' => 'Respuesta inválida del servicio de datos.'], 502);
+        }
+
+        if (!is_array($payload) || !is_array($payload['data'] ?? null)) {
+            return $this->json($response, ['error' => 'Respuesta inválida del servicio de datos.'], 502);
+        }
+
+        foreach ($payload['data'] as $administrador) {
+            if ((int) ($administrador['id'] ?? 0) !== $ignoreId) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function proxy(Response $response, Response $upstream): Response
     {
         $response->getBody()->write((string) $upstream->getBody());
