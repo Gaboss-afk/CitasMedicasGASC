@@ -13,8 +13,10 @@ import { MatTableModule } from '@angular/material/table';
 import { PacienteInput, PacienteModel } from '../../shared/models/paciente-model';
 import { PacienteService } from '../../shared/services/paciente-service';
 import { PrintService } from '../../shared/services/print.service';
+import { UsuarioService } from '../../shared/services/usuario-service';
 import { DialogoGeneral } from '../forms/dialogo-general/dialogo-general';
 import { FrmPaciente } from '../forms/frm-paciente/frm-paciente';
+import { FrmResetPassword } from '../forms/frm-reset-password/frm-reset-password';
 
 type FilterForm = {
   nombre: string;
@@ -40,6 +42,7 @@ type FilterForm = {
 })
 export class PacienteComponent implements OnInit {
   readonly srvPaciente = inject(PacienteService);
+  private readonly srvUsuario = inject(UsuarioService);
   private readonly srvPrint = inject(PrintService);
   private readonly dialog = inject(MatDialog);
 
@@ -130,6 +133,36 @@ export class PacienteComponent implements OnInit {
 
   onEdit(id: number): void {
     this.buscar(id, false);
+  }
+
+  onResetPassw(paciente: PacienteModel): void {
+    const usuarioId = paciente.usuario_id;
+    if (usuarioId === undefined) {
+      this.alertar('error', 'No se encontró la cuenta de usuario asociada.', 'Aceptar');
+      return;
+    }
+
+    const dialogRef = this.dialog.open<
+      FrmResetPassword,
+      { title: string },
+      string | false | undefined
+    >(FrmResetPassword, {
+      width: '30vw',
+      maxWidth: '20rem',
+      data: { title: 'Resetear contraseña del paciente' },
+      disableClose: true,
+    });
+
+    dialogRef.afterClosed().subscribe((temporaryPassword) => {
+      if (typeof temporaryPassword !== 'string') {
+        return;
+      }
+
+      this.srvUsuario.resetPassword(usuarioId, temporaryPassword).subscribe({
+        next: () => this.alertar('check', 'La contraseña del paciente se reseteó correctamente.', 'Aceptar'),
+        error: (error: unknown) => this.alertar('error', this.mensajeError(error), 'Aceptar'),
+      });
+    });
   }
 
   private buscar(id: number, infoOnly: boolean): void {
