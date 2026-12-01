@@ -94,35 +94,41 @@ class Paciente {
         $data = is_array($data) ? $data : [];
 
         $errors = [];
-        $cedula  = trim((string) ($data['cedula'] ?? ''));
-        $fullName = trim((string) ($data['nombre_completo'] ?? ''));
-        $birth_date = trim((string) ($data['fecha_nacimiento'] ?? ''));
-        $phone = isset($data['telefono']) ? trim((string) $data['telefono']) : null;
-        
-        $username = trim((string) ($data['username'] ?? ''));
-        $password = (string) ($data['password'] ?? '');
+        $cedula = is_string($data['cedula'] ?? null) ? trim($data['cedula']) : '';
+        $fullName = is_string($data['nombre_completo'] ?? null) ? trim($data['nombre_completo']) : '';
+        $birth_date = is_string($data['fecha_nacimiento'] ?? null) ? trim($data['fecha_nacimiento']) : '';
+        $username = is_string($data['username'] ?? null) ? trim($data['username']) : '';
+        $password = is_string($data['password'] ?? null) ? $data['password'] : '';
+        $phone = null;
         
 
-        if ($cedula === '' || mb_strlen($cedula) > 20) {
-            $errors['cedula'] = 'Es obligatoria y debe tener máximo 20 caracteres.';
+        if (!$this->validCedula($cedula)) {
+            $errors['cedula'] = 'Debe tener 9 dígitos o ser un DIMEX de 12 dígitos iniciado en 5.';
         }
-        if ($fullName === '' || mb_strlen($fullName) > 150) {
-            $errors['nombre_completo'] = 'Es obligatorio y debe tener máximo 150 caracteres.';
+        if (!$this->validName($fullName)) {
+            $errors['nombre_completo'] = 'Es obligatorio y debe tener entre 11 y 150 caracteres válidos.';
         }
-        if ($birth_date === '' || !strtotime($birth_date)) {
-            $errors['fecha_nacimiento'] = 'Es obligatoria y debe ser una fecha válida.';
+        if (!$this->validDate($birth_date)) {
+            $errors['fecha_nacimiento'] = 'Es obligatoria y debe tener el formato YYYY-MM-DD.';
         }
 
-        if ($username === '' || mb_strlen($username) > 50) {
-            $errors['username'] = 'Es obligatorio y debe tener máximo 50 caracteres.';
+        if (!$this->validUsername($username)) {
+            $errors['username'] = 'Debe tener entre 8 y 16 caracteres en minúscula o números.';
         }
-        if (mb_strlen($password) < 8) {
-            $errors['password'] = 'Debe tener al menos 8 caracteres.';
+        if (!$this->validPassword($password)) {
+            $errors['password'] = 'Debe tener entre 8 y 16 caracteres e incluir mayúscula, minúscula, número y símbolo (#$@*).';
         }
-        if ($phone !== null && $phone === '') {
-            $phone = null;
-        } elseif ($phone !== null && mb_strlen($phone) > 20) {
-            $errors['telefono'] = 'Debe tener máximo 20 caracteres.';
+        if (array_key_exists('telefono', $data) && $data['telefono'] !== null && $data['telefono'] !== '') {
+            if (!is_string($data['telefono'])) {
+                $errors['telefono'] = 'Debe tener el formato ####-####.';
+            } else {
+                $phone = trim($data['telefono']);
+                if ($phone === '') {
+                    $phone = null;
+                } elseif (!$this->validPhone($phone)) {
+                    $errors['telefono'] = 'Debe tener el formato ####-####.';
+                }
+            }
         }
 
         if ($errors !== []) {
@@ -248,6 +254,37 @@ class Paciente {
 
             return $this->json($response, ['message' => 'Paciente y usuario eliminados exitosamente.'], 200);
         }
+    }
+
+    private function validCedula(string $cedula): bool {
+        return preg_match('/^(?:[1-9][0-9]{8}|5[0-9]{11})$/', $cedula) === 1;
+    }
+
+    private function validName(string $name): bool {
+        return mb_strlen($name) >= 11
+            && mb_strlen($name) <= 150
+            && preg_match('/^[A-Za-zÑñÁÉÍÓÚáéíóú]{2,}(?: [A-Za-zÑñÁÉÍÓÚáéíóú]{2,}){1,3}$/u', $name) === 1;
+    }
+
+    private function validDate(string $date): bool {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
+            return false;
+        }
+
+        [$year, $month, $day] = array_map('intval', explode('-', $date));
+        return checkdate($month, $day, $year);
+    }
+
+    private function validUsername(string $username): bool {
+        return preg_match('/^[a-z0-9]{8,16}$/', $username) === 1;
+    }
+
+    private function validPassword(string $password): bool {
+        return preg_match('/^(?=.*\d)(?=.*[a-z])(?=.*[A-Z])(?=.*[#$@*])[\s\S]{8,16}$/', $password) === 1;
+    }
+
+    private function validPhone(string $phone): bool {
+        return preg_match('/^[2-9][0-9]{3}-[0-9]{4}$/', $phone) === 1;
     }
     private function json(Response $response, array $payload, int $status): Response {
         $response->getBody()->write(json_encode(
