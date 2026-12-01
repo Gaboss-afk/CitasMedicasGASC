@@ -1,6 +1,11 @@
 -- Tablas del Sistema
 SET NAMES utf8mb4;
 
+CREATE DATABASE IF NOT EXISTS citas_medicas
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_unicode_ci;
+USE citas_medicas;
+
 CREATE TABLE roles (
     id INT AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(50) NOT NULL UNIQUE
@@ -130,21 +135,32 @@ END //
 
 DELIMITER ;
 
--- Esto es temporal
+INSERT INTO roles (id, nombre) VALUES
+    (1, 'Administrador'),
+    (2, 'Médico'),
+    (3, 'Paciente');
 
-use citas_medicas;
+INSERT INTO especialidades (id, nombre) VALUES
+    (1, 'Cardiología'),
+    (2, 'Dermatología'),
+    (3, 'Pediatría');
 
-insert into roles (nombre) values ('Administrador');
-insert into roles (nombre) values ('Médico');
-insert into roles (nombre) values ('Paciente');
+-- Hash bcrypt válido para password_verify(); las cuentas son solo de demostración.
+INSERT INTO usuarios (id, username, password, rol_id, activo) VALUES
+    (1, 'admin_demo', '$2y$12$C89Y2w5//lfoVg9aBDDLseViUzkHeJfA3vcLPzBsh8Oav2c30RAxq', 1, 1),
+    (2, 'medico_demo', '$2y$12$2P62pjqP/kFSF2Phd/O0WOvdiILm1MgJpEg1iGqJJZcBxX01LO1pq', 2, 1),
+    (3, 'paciente_demo', '$2y$12$XeWrgmgPl436PKCHXzdY2eME3/zoF5.tPXCxKR5vzd3UPokE55KIq', 3, 1);
 
-insert into especialidades (nombre) values ('Cardiología');
-insert into especialidades (nombre) values ('Dermatología');
-insert into especialidades (nombre) values ('Pediatría');
+INSERT INTO pacientes (id, usuario_id, cedula, nombre_completo, fecha_nacimiento, telefono) VALUES
+    (1, 3, '123456789', 'Paciente de Prueba', '1990-05-15', '2222-3333');
 
+INSERT INTO medicos (id, usuario_id, especialidad_id, nombre_completo, licencia, telefono) VALUES
+    (1, 2, 1, 'Dra. Médica de Prueba', 'LIC-DEMO-001', '555-0102');
 
--- insert into medicos (especialidad_id, nombre_completo, licencia, telefono) 
+INSERT INTO administradores (id, usuario_id, nombre_completo) VALUES
+    (1, 1, 'Administrador de Prueba');
 
--- values (1, 'Dr. Juan Pérez', 'LIC12345', '555-1234'),
---        (2, 'Dra. María López', 'LIC67890', '555-5678'),
---       (3, 'Dr. Carlos Gómez', 'LIC54321', '555-9876');
+INSERT INTO citas (paciente_id, medico_id, fecha_hora, estado, motivo) VALUES
+    (1, 1, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 48 HOUR), 'Programada', 'Cita de demostración programada'),
+    (1, 1, DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 2 DAY), 'Completada', 'Cita de demostración completada'),
+    (1, 1, DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 1 DAY), 'Cancelada', 'Cita de demostración cancelada');
