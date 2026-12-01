@@ -24,6 +24,7 @@ $app->group('/api', function(RouteCollectorProxy $api) {
     });
     $api->group('/usuarios', function(RouteCollectorProxy $endpoint) {
         $endpoint->put('/{id}/password', Usuario::class . ':changePassword');
+        $endpoint->put('/{id}/reset-password', Usuario::class . ':resetPassword');
     });
    
     $api->group('/medicos', function(RouteCollectorProxy $endpoint) {
