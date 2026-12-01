@@ -106,6 +106,67 @@ final class Citas
         );
     }
 
+    public function cancel(Request $request, Response $response, array $args): Response
+    {
+        $id = $args['id'] ?? null;
+        if (($errors = (new CitasValidator())->validateId($id)) !== []) {
+            return $this->json($response, ['errors' => $errors], 422);
+        }
+
+        $identity = $this->identity($request);
+        if ($identity === null) {
+            return $this->json($response, ['error' => 'No se pudo identificar al usuario autenticado.'], 403);
+        }
+
+        $details = $this->loadAppointment($response, (string) $id);
+        if ($details['response'] instanceof Response) {
+            return $details['response'];
+        }
+        $appointment = $details['appointment'];
+
+        if ($identity['rol_id'] === 3 && (int) $appointment['paciente_usuario_id'] !== $identity['usuario_id']) {
+            return $this->json($response, ['error' => 'Solo puede cancelar sus propias citas.'], 403);
+        }
+        if ($appointment['estado'] !== 'Programada') {
+            return $this->json($response, ['error' => 'Solo se pueden cancelar citas programadas.'], 409);
+        }
+
+        if ($identity['rol_id'] === 3) {
+            $configuredHours = $_ENV['CITAS_HORAS_MIN_CANCELACION']
+                ?? $_SERVER['CITAS_HORAS_MIN_CANCELACION']
+                ?? getenv('CITAS_HORAS_MIN_CANCELACION');
+            if ($configuredHours === false || $configuredHours === null || $configuredHours === '') {
+                $configuredHours = '24';
+            }
+            $minimumHours = filter_var($configuredHours, FILTER_VALIDATE_INT);
+            if ($minimumHours === false || $minimumHours < 0) {
+                return $this->json($response, ['error' => 'La configuración de cancelación no es válida.'], 500);
+            }
+
+            $timezone = new DateTimeZone('America/Costa_Rica');
+            $scheduledAt = DateTimeImmutable::createFromFormat(
+                '!Y-m-d H:i:s',
+                (string) $appointment['fecha_hora'],
+                $timezone
+            );
+            if ($scheduledAt === false) {
+                return $this->json($response, ['error' => 'La fecha de la cita no es válida.'], 500);
+            }
+            $now = new DateTimeImmutable('now', $timezone);
+            if ($scheduledAt->getTimestamp() - $now->getTimestamp() < $minimumHours * 3600) {
+                return $this->json($response, [
+                    'error' => "Debe cancelar con al menos {$minimumHours} horas de anticipación.",
+                ], 422);
+            }
+        }
+
+        $path = 'citas/cancel/' . rawurlencode((string) $id);
+        return $this->callData(
+            $response,
+            fn() => $this->container->get(DataService::class)->patch($path, '', $identity)
+        );
+    }
+
     public function updateEstado(Request $request, Response $response, array $args): Response
     {
         $id = $args['id'] ?? null;

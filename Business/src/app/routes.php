@@ -48,6 +48,7 @@ $app->group('/api', function(RouteCollectorProxy $api) use (
         $endpoint->get('/medico/{id}', Citas::class . ':readMedico')->add($doctorAndAdmin);
         $endpoint->post('', Citas::class . ':create')->add($adminOnly);
         $endpoint->put('/{id}', Citas::class . ':update')->add($adminOnly);
+        $endpoint->patch('/cancel/{id}', Citas::class . ':cancel')->add($patientAndAdmin);
         $endpoint->patch('/estado/{id}', Citas::class . ':updateEstado')->add($doctorAndAdmin);
         $endpoint->delete('/{id}', Citas::class . ':delete')->add($adminOnly);
     });
