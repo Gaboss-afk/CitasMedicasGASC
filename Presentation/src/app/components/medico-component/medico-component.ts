@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, OnInit, signal } from '@angular/core';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatButtonModule } from '@angular/material/button';
@@ -6,7 +7,9 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTableModule } from '@angular/material/table';
 import { MedicoService } from '../../shared/services/medico-service';
 import { MedicoCreateInput, MedicoModel } from '../../shared/models/medico-model';
+import { UsuarioService } from '../../shared/services/usuario-service';
 import { FrmMedico } from '../forms/frm-medico/frm-medico';
+import { FrmResetPassword } from '../forms/frm-reset-password/frm-reset-password';
 import { MatDialogModule, MatDialog } from '@angular/material/dialog';
 import { DialogoGeneral } from '../forms/dialogo-general/dialogo-general';
 import { PrintService } from '../../shared/services/print.service';
@@ -40,6 +43,7 @@ export class MedicoComponent implements OnInit {
   ];
   dataSource = signal<MedicoModel[]>([]);
   srvMedico = inject(MedicoService);
+  private readonly srvUsuario = inject(UsuarioService);
   private readonly srvPrint = inject(PrintService);
   dialog = inject(MatDialog);
   panelFilterState = signal(false);
@@ -178,9 +182,47 @@ export class MedicoComponent implements OnInit {
     // Implementar la lógica para eliminar el cliente
     console.log('Eliminar cliente:', medico);
   }
-  onResetPassw(medico: number) {
-    // Implementar la lógica para restablecer la contraseña del cliente
-    console.log('Restablecer contraseña del cliente:', medico);
+  onResetPassw(usuarioId: number | undefined): void {
+    if (usuarioId === undefined) {
+      this.alertar('error', 'No se encontró la cuenta de usuario asociada.', 'Aceptar');
+      return;
+    }
+
+    const dialogRef = this.dialog.open<
+      FrmResetPassword,
+      { title: string },
+      string | false | undefined
+    >(FrmResetPassword, {
+      width: '30vw',
+      maxWidth: '20rem',
+      data: { title: 'Resetear contraseña del médico' },
+      disableClose: true,
+    });
+
+    dialogRef.afterClosed().subscribe((temporaryPassword) => {
+      if (typeof temporaryPassword !== 'string') {
+        return;
+      }
+
+      this.srvUsuario.resetPassword(usuarioId, temporaryPassword).subscribe({
+        next: () => this.alertar('check', 'La contraseña del médico se reseteó correctamente.', 'Aceptar'),
+        error: (error: unknown) => this.alertar('error', this.mensajeError(error), 'Aceptar'),
+      });
+    });
+  }
+
+  private mensajeError(error: unknown): string {
+    if (error instanceof HttpErrorResponse) {
+      const respuesta = error.error as {
+        error?: string;
+        errors?: Record<string, string>;
+      } | null;
+      return respuesta?.error
+        ?? (respuesta?.errors ? Object.values(respuesta.errors)[0] : undefined)
+        ?? `No se pudo resetear la contraseña (HTTP ${error.status}).`;
+    }
+
+    return 'No se pudo resetear la contraseña.';
   }
   onPrint(): void {
     const columnas = ['Id', 'Nombre', 'Especialidad', 'Licencia', 'Teléfono'];
