@@ -155,7 +155,7 @@ INSERT INTO pacientes (id, usuario_id, cedula, nombre_completo, fecha_nacimiento
     (1, 3, '123456789', 'Paciente de Prueba', '1990-05-15', '2222-3333');
 
 INSERT INTO medicos (id, usuario_id, especialidad_id, nombre_completo, licencia, telefono) VALUES
-    (1, 2, 1, 'Dra. Médica de Prueba', 'LIC-DEMO-001', '555-0102');
+    (1, 2, 1, 'Dra. Médica de Prueba', 'LIC-DEMO-001', '2222-0102');
 
 INSERT INTO administradores (id, usuario_id, nombre_completo) VALUES
     (1, 1, 'Administrador de Prueba');
