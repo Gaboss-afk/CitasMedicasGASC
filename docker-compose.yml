@@ -23,8 +23,6 @@ services:
     build:
       context: .
       dockerfile: ./Data/Dockerfile
-    ports:
-      - 8080:80
     depends_on:
       - db
   webnegocio:
