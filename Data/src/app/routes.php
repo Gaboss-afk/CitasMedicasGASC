@@ -22,6 +22,9 @@ $app->group('/api', function(RouteCollectorProxy $api) {
         $endpoint->put('/tkref/{id}', Auth::class . ':updateTokenRef');
         $endpoint->post('/verify_token/{id}', Auth::class . ':verifyToken');
     });
+    $api->group('/usuarios', function(RouteCollectorProxy $endpoint) {
+        $endpoint->put('/{id}/password', Usuario::class . ':changePassword');
+    });
    
     $api->group('/medicos', function(RouteCollectorProxy $endpoint) {
         $endpoint->get('[/{id}]', Medico::class . ':read');
