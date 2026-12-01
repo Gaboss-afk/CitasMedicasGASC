@@ -128,6 +128,33 @@ export class AdminComponent implements OnInit {
     this.srvAdministrador.buscarPorId(id);
   }
 
+  onDelete(administrador: AdministradorModel): void {
+    const dialogRef = this.dialog.open(DialogoGeneral, {
+      width: '30vw',
+      maxWidth: '20rem',
+      data: {
+        icono: 'warning',
+        texto: `¿Desea eliminar al administrativo ${administrador.nombre_completo}?`,
+        textoAceptar: 'Eliminar',
+        textoCancelar: 'Cancelar',
+      },
+    });
+
+    dialogRef.afterClosed().subscribe((confirmado: boolean) => {
+      if (confirmado !== true || administrador.id === undefined) {
+        return;
+      }
+
+      this.srvAdministrador.eliminar(administrador.id).subscribe({
+        next: () => {
+          this.filtrarAdministradores();
+          this.alertar('check', 'Administrativo eliminado exitosamente.', 'Aceptar');
+        },
+        error: (error: unknown) => this.alertar('error', this.mensajeError(error), 'Aceptar'),
+      });
+    });
+  }
+
   mostrarDialogo(titulo: string, datos?: AdministradorModel, id?: number): void {
     const dialogRef = this.dialog.open<
       FrmAdministrador,
