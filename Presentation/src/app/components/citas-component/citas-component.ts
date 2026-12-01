@@ -108,6 +108,8 @@ export class CitasComponent implements OnInit {
     if (this.esAdmin()) {
       this.cargarCatalogos();
       this.aplicarFiltros();
+    } else if (this.esMedico() || this.esPaciente()) {
+      this.srvCitas.misCitas();
     }
   }
 
@@ -181,6 +183,10 @@ export class CitasComponent implements OnInit {
         : this.srvCitas.crear(datos);
       this.ejecutar(operacion);
     });
+  }
+
+  marcarCompletada(cita: CitaModel): void {
+    this.ejecutar(this.srvCitas.actualizarEstado(cita.id, 'Completada'));
   }
 
   toggleFiltro(): void {

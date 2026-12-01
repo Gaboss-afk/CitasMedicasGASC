@@ -128,6 +128,26 @@
                 >
                   <mat-icon>edit</mat-icon>
                 </button>
+                <button
+                  type="button"
+                  aria-label="Marcar cita como completada"
+                  title="Marcar como completada"
+                  (click)="marcarCompletada(cita)"
+                  class="flex content-center items-center focus:outline-none text-white bg-green-700 hover:bg-green-800 focus:ring-4 focus:ring-green-300 font-medium rounded-lg text-sm px-2 py-1 dark:bg-green-600 dark:hover:bg-green-700 dark:focus:ring-green-800 cursor-pointer"
+                >
+                  <mat-icon>check_circle</mat-icon>
+                </button>
+              }
+              @if (esMedico() && cita.estado === 'Programada') {
+                <button
+                  type="button"
+                  aria-label="Atendido: marcar cita como completada"
+                  title="Atendido"
+                  (click)="marcarCompletada(cita)"
+                  class="flex content-center items-center focus:outline-none text-white bg-green-700 hover:bg-green-800 focus:ring-4 focus:ring-green-300 font-medium rounded-lg text-sm px-2 py-1 dark:bg-green-600 dark:hover:bg-green-700 dark:focus:ring-green-800 cursor-pointer"
+                >
+                  <mat-icon>check_circle</mat-icon>
+                </button>
               }
             </div>
           </td>
