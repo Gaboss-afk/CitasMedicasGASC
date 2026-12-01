@@ -251,42 +251,41 @@ class Paciente {
         return $this->json($response, ['data' => $paciente->toArray()], 200);
     }
     public function delete(Request $request, Response $response, array $args): Response {
-        
-        $eloquent = $this->container->get('eloquent');
-        if (isset($args['id'])) {
-            $paciente = PacienteModel::find($args['id']);
-
-            if ($paciente === null) {
-                return $this->json($response, ['error' => 'Paciente no encontrado.'], 404);
-            }
-
-            // Verificar si el paciente tiene citas asignadas
-            $citasCount = $eloquent->table('citas')
-                ->where('paciente_id', $paciente->id)
-                ->count();
-
-            if ($citasCount > 0) {
-                return $this->json($response, ['error' => 'No se puede eliminar el paciente porque tiene citas asignadas.'], 409);
-            }
-
-            $eloquent->connection()->transaction(static function () use ($paciente): void {
-                // Obtener el ID del usuario asociado antes de eliminar el paciente
-                $usuarioId = $paciente->usuario_id;
-                
-                // Eliminar el paciente
-                $paciente->delete();
-                
-                // Eliminar el usuario relacionado
-                if ($usuarioId !== null) {
-                    $usuario = User::find($usuarioId);
-                    if ($usuario !== null) {
-                        $usuario->delete();
-                    }
-                }
-            });
-
-            return $this->json($response, ['message' => 'Paciente y usuario eliminados exitosamente.'], 200);
+        $id = filter_var($args['id'] ?? null, FILTER_VALIDATE_INT);
+        if ($id === false || $id === null || $id < 1) {
+            return $this->json($response, ['error' => 'El ID del paciente no es válido.'], 422);
         }
+
+        $eloquent = $this->container->get('eloquent');
+        $paciente = PacienteModel::find($id);
+        if ($paciente === null) {
+            return $this->json($response, ['error' => 'Paciente no encontrado.'], 404);
+        }
+
+        $citas = $eloquent->table('citas')->where('paciente_id', $paciente->id);
+        if ((clone $citas)->where('estado', 'Programada')->exists()) {
+            return $this->json($response, [
+                'error' => 'No se puede eliminar un paciente con citas programadas.',
+            ], 409);
+        }
+        if ($citas->exists()) {
+            return $this->json($response, [
+                'error' => 'No se puede eliminar el paciente porque conserva citas históricas asociadas.',
+            ], 409);
+        }
+
+        $usuarioId = $paciente->usuario_id;
+        $eloquent->connection()->transaction(static function () use ($paciente, $usuarioId): void {
+            $paciente->delete();
+            if ($usuarioId !== null) {
+                $usuario = User::find($usuarioId);
+                if ($usuario !== null) {
+                    $usuario->delete();
+                }
+            }
+        });
+
+        return $this->json($response, ['message' => 'Paciente y usuario eliminados exitosamente.'], 200);
     }
 
     private function validCedula(string $cedula): bool {
