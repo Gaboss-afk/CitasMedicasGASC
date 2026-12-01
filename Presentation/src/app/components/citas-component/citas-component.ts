@@ -185,8 +185,24 @@ export class CitasComponent implements OnInit {
     });
   }
 
+  cancelar(cita: CitaModel): void {
+    this.confirmar(
+      '¿Desea cancelar esta cita?',
+      'Cancelar cita',
+      () => this.ejecutar(this.srvCitas.cancelar(cita.id)),
+    );
+  }
+
   marcarCompletada(cita: CitaModel): void {
     this.ejecutar(this.srvCitas.actualizarEstado(cita.id, 'Completada'));
+  }
+
+  eliminar(cita: CitaModel): void {
+    this.confirmar(
+      '¿Desea eliminar esta cita cancelada? Esta acción no se puede deshacer.',
+      'Eliminar cita',
+      () => this.ejecutar(this.srvCitas.eliminar(cita.id)),
+    );
   }
 
   toggleFiltro(): void {
@@ -230,6 +246,23 @@ export class CitasComponent implements OnInit {
       filtros.fecha_fin = value.fecha_fin;
     }
     return filtros;
+  }
+
+  private confirmar(mensaje: string, textoAceptar: string, accion: () => void): void {
+    this.dialog.open(DialogoGeneral, {
+      width: '30rem',
+      maxWidth: '90vw',
+      data: {
+        icono: 'warning',
+        texto: mensaje,
+        textoAceptar,
+        textoCancelar: 'Volver',
+      },
+    }).afterClosed().subscribe((confirmado: unknown) => {
+      if (confirmado === true) {
+        accion();
+      }
+    });
   }
 
   private ejecutar(operacion: Observable<unknown>): void {

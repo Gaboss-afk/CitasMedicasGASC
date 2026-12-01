@@ -130,12 +130,32 @@
                 </button>
                 <button
                   type="button"
+                  aria-label="Cancelar cita"
+                  title="Cancelar cita"
+                  (click)="cancelar(cita)"
+                  class="flex content-center items-center focus:outline-none text-white bg-red-700 hover:bg-red-800 focus:ring-4 focus:ring-red-300 font-medium rounded-lg text-sm px-2 py-1 dark:bg-red-600 dark:hover:bg-red-700 dark:focus:ring-red-800 cursor-pointer"
+                >
+                  <mat-icon>event_busy</mat-icon>
+                </button>
+                <button
+                  type="button"
                   aria-label="Marcar cita como completada"
                   title="Marcar como completada"
                   (click)="marcarCompletada(cita)"
                   class="flex content-center items-center focus:outline-none text-white bg-green-700 hover:bg-green-800 focus:ring-4 focus:ring-green-300 font-medium rounded-lg text-sm px-2 py-1 dark:bg-green-600 dark:hover:bg-green-700 dark:focus:ring-green-800 cursor-pointer"
                 >
                   <mat-icon>check_circle</mat-icon>
+                </button>
+              }
+              @if (esAdmin() && cita.estado === 'Cancelada') {
+                <button
+                  type="button"
+                  aria-label="Eliminar cita cancelada"
+                  title="Eliminar cita"
+                  (click)="eliminar(cita)"
+                  class="flex content-center items-center focus:outline-none text-white bg-red-700 hover:bg-red-800 focus:ring-4 focus:ring-red-300 font-medium rounded-lg text-sm px-2 py-1 dark:bg-red-600 dark:hover:bg-red-700 dark:focus:ring-red-800 cursor-pointer"
+                >
+                  <mat-icon>delete</mat-icon>
                 </button>
               }
               @if (esMedico() && cita.estado === 'Programada') {
@@ -148,6 +168,20 @@
                 >
                   <mat-icon>check_circle</mat-icon>
                 </button>
+              }
+              @if (esPaciente() && cita.estado === 'Programada') {
+                <button
+                  type="button"
+                  aria-label="Cancelar cita"
+                  title="Cancelar cita"
+                  (click)="cancelar(cita)"
+                  class="flex content-center items-center focus:outline-none text-white bg-red-700 hover:bg-red-800 focus:ring-4 focus:ring-red-300 font-medium rounded-lg text-sm px-2 py-1 dark:bg-red-600 dark:hover:bg-red-700 dark:focus:ring-red-800 cursor-pointer"
+                >
+                  <mat-icon>event_busy</mat-icon>
+                </button>
+              }
+              @if (cita.estado !== 'Programada' && !(esAdmin() && cita.estado === 'Cancelada')) {
+                <span class="text-gray-500">Sin acciones</span>
               }
             </div>
           </td>
