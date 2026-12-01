@@ -127,6 +127,48 @@ class Administrador
         }
     }
 
+    public function delete(Request $request, Response $response, array $args): Response
+    {
+        $id = filter_var($args['id'] ?? null, FILTER_VALIDATE_INT);
+        if ($id === false || $id === null || $id < 1) {
+            return $this->json($response, ['error' => 'El ID del administrativo no es válido.'], 422);
+        }
+
+        $token = $request->getAttribute('token');
+        $sub = is_object($token) ? ($token->sub ?? null) : (is_array($token) ? ($token['sub'] ?? null) : null);
+        $usuarioId = filter_var($sub, FILTER_VALIDATE_INT);
+        if ($usuarioId === false || $usuarioId === null || $usuarioId < 1) {
+            return $this->json($response, ['error' => 'No se pudo identificar al usuario autenticado.'], 401);
+        }
+
+        try {
+            $dataService = $this->container->get(DataService::class);
+            $lookup = $dataService->get('administradores/' . $id);
+            if ($lookup->getStatusCode() !== 200) {
+                return $this->proxy($response, $lookup);
+            }
+
+            $payload = json_decode((string) $lookup->getBody(), true, 512, JSON_THROW_ON_ERROR);
+            $targetUsuarioId = filter_var($payload['data']['usuario_id'] ?? null, FILTER_VALIDATE_INT);
+            if ($targetUsuarioId === false || $targetUsuarioId === null) {
+                return $this->json($response, ['error' => 'No se pudo verificar el usuario asociado.'], 502);
+            }
+            if ($usuarioId === $targetUsuarioId) {
+                return $this->json($response, [
+                    'error' => 'No puede eliminar el administrativo asociado a su propia sesión.',
+                ], 409);
+            }
+
+            return $this->proxy($response, $dataService->delete('administradores/' . $id));
+        } catch (ConnectException) {
+            return $this->json($response, ['error' => 'El servicio de datos no está disponible.'], 502);
+        } catch (RequestException) {
+            return $this->json($response, ['error' => 'No se pudo consultar el servicio de datos.'], 502);
+        } catch (JsonException) {
+            return $this->json($response, ['error' => 'No se pudo procesar la respuesta del servicio de datos.'], 502);
+        }
+    }
+
     private function readJsonBody(Request $request, Response $response): array|Response
     {
         $request->getBody()->rewind();
