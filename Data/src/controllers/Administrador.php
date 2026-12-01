@@ -152,6 +152,52 @@ class Administrador
         return $this->json($response, ['data' => $administrador->toArray()], 201);
     }
 
+    public function update(Request $request, Response $response, array $args): Response
+    {
+        $id = filter_var($args['id'] ?? null, FILTER_VALIDATE_INT);
+        if ($id === false || $id === null || $id < 1) {
+            return $this->json($response, ['error' => 'El ID del administrativo no es válido.'], 422);
+        }
+
+        $this->container->get('eloquent');
+        $administrador = AdministradorModel::find($id);
+        if ($administrador === null) {
+            return $this->json($response, ['error' => 'Administrativo no encontrado.'], 404);
+        }
+
+        $data = $request->getParsedBody();
+        $data = is_array($data) ? $data : [];
+        $name = trim((string) ($data['nombre_completo'] ?? ''));
+        $username = trim((string) ($data['username'] ?? ''));
+        $errors = $this->validateFields($name, $username);
+        if ($errors !== []) {
+            return $this->json($response, ['errors' => $errors], 422);
+        }
+
+        try {
+            $eloquent = $this->container->get('eloquent');
+            $eloquent->connection()->transaction(static function () use ($administrador, $name, $username): void {
+                $usuario = User::find($administrador->usuario_id);
+                if ($usuario === null) {
+                    throw new \RuntimeException('No se encontró el usuario asociado al administrativo.');
+                }
+
+                $usuario->username = $username;
+                $usuario->save();
+                $administrador->nombre_completo = $name;
+                $administrador->save();
+            });
+        } catch (QueryException $exception) {
+            if ((int) ($exception->errorInfo[1] ?? 0) === 1062) {
+                return $this->json($response, ['error' => 'El nombre de usuario ya está registrado.'], 409);
+            }
+
+            throw $exception;
+        }
+
+        return $this->json($response, ['data' => $administrador->toArray()], 200);
+    }
+
     private function validateFields(string $name, string $username): array
     {
         $errors = [];
