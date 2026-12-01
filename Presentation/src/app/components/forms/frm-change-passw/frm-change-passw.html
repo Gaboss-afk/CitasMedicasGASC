@@ -1,0 +1,51 @@
+<mat-card class="m-6! bg-white border-4 border-gray-200 rounded-lg shadow-sm">
+  <mat-card-header class="bg-gray-200 justify-center">
+    <mat-card-title class="font-extrabold! text-[1.5rem]!">Cambiar contraseña</mat-card-title>
+  </mat-card-header>
+
+  <mat-card-content>
+    <form id="frmPassword" [formRoot]="frmPassword" class="grid gap-4 py-4">
+      <mat-form-field appearance="outline">
+        <mat-label>Contraseña actual</mat-label>
+        <input matInput type="password" autocomplete="current-password" [formField]="frmPassword.current_password">
+        @if (frmPassword.current_password().touched() && frmPassword.current_password().invalid()) {
+          @for (error of frmPassword.current_password().errors(); track error.kind) {
+            <mat-error>{{ error.message }}</mat-error>
+          }
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Nueva contraseña</mat-label>
+        <input matInput type="password" autocomplete="new-password" [formField]="frmPassword.new_password">
+        @if (frmPassword.new_password().touched() && frmPassword.new_password().invalid()) {
+          @for (error of frmPassword.new_password().errors(); track error.kind) {
+            <mat-error>{{ error.message }}</mat-error>
+          }
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Confirmar nueva contraseña</mat-label>
+        <input matInput type="password" autocomplete="new-password" [formField]="frmPassword.confirm_password">
+        @if (frmPassword.confirm_password().touched() && frmPassword.confirm_password().invalid()) {
+          @for (error of frmPassword.confirm_password().errors(); track error.kind) {
+            <mat-error>{{ error.message }}</mat-error>
+          }
+        }
+      </mat-form-field>
+
+      <div class="flex justify-end">
+        <button
+          mat-flat-button
+          color="primary"
+          type="submit"
+          form="frmPassword"
+          [disabled]="frmPassword().invalid() || saving()"
+        >
+          {{ saving() ? 'Guardando...' : 'Cambiar contraseña' }}
+        </button>
+      </div>
+    </form>
+  </mat-card-content>
+</mat-card>
