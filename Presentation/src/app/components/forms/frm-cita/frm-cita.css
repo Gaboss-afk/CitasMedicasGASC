@@ -1,0 +1,13 @@
+:host {
+  display: block;
+}
+
+mat-dialog-content {
+  min-width: min(32rem, 75vw);
+}
+
+@media (max-width: 640px) {
+  mat-dialog-content {
+    min-width: 0;
+  }
+}
