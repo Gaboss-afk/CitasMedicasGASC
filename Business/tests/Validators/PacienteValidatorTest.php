@@ -45,6 +45,28 @@ final class PacienteValidatorTest extends TestCase
         self::assertSame([], $this->validator->validate($patient));
     }
 
+    public function testRequiresAnExactValidBirthDate(): void
+    {
+        $patient = $this->validPatient();
+        $patient['fecha_nacimiento'] = '2026-02-31';
+
+        self::assertArrayHasKey('fecha_nacimiento', $this->validator->validate($patient));
+    }
+
+    public function testUpdateValidatesOnlyEditableProfileFields(): void
+    {
+        self::assertSame([], $this->validator->validateUpdate([
+            'nombre_completo' => 'Maria Elena Rodriguez',
+            'fecha_nacimiento' => '1990-05-17',
+            'telefono' => null,
+        ]));
+    }
+
+    public function testUpdateRequiresAtLeastOneProfileField(): void
+    {
+        self::assertArrayHasKey('body', $this->validator->validateUpdate([]));
+    }
+
     #[DataProvider('invalidFieldProvider')]
     public function testRejectsInvalidFields(string $field, mixed $value): void
     {
