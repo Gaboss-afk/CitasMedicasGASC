@@ -43,6 +43,10 @@ $app->group('/api', function(RouteCollectorProxy $api) use (
         $endpoint->put('/{id}', Administrador::class . ':update');
         $endpoint->delete('/{id}', Administrador::class . ':delete');
     })->add($adminOnly);
+    $api->group('/usuarios', function(RouteCollectorProxy $endpoint) use ($allRoles, $adminOnly) {
+        $endpoint->patch('/password', Usuario::class . ':changePassword')->add($allRoles);
+        $endpoint->patch('/reset-password/{id}', Usuario::class . ':resetPassword')->add($adminOnly);
+    });
     $api->group('/citas', function(RouteCollectorProxy $endpoint) use (
         $adminOnly,
         $patientAndAdmin,
