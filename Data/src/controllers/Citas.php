@@ -341,6 +341,53 @@ final class Citas
         return $this->json($response, ['data' => $appointment->toArray()], 200);
     }
 
+    public function cancel(Request $request, Response $response, array $args): Response
+    {
+        $id = filter_var($args['id'] ?? null, FILTER_VALIDATE_INT);
+        if ($id === false || $id < 1) {
+            return $this->json($response, ['error' => 'El identificador de la cita debe ser un entero positivo.'], 422);
+        }
+        $identity = $this->identityFromQuery($request);
+        if ($identity === null || !in_array($identity['rol_id'], [1, 3], true)) {
+            return $this->json($response, ['error' => 'No tiene permiso para cancelar citas.'], 403);
+        }
+
+        $eloquent = $this->container->get('eloquent');
+        $result = $eloquent->connection()->transaction(function () use ($id, $identity): array {
+            $appointment = CitasModel::query()
+                ->with('paciente')
+                ->whereKey($id)
+                ->lockForUpdate()
+                ->first();
+            if ($appointment === null) {
+                return ['not_found' => true];
+            }
+            if ($identity['rol_id'] === 3 && (int) $appointment->paciente->usuario_id !== $identity['usuario_id']) {
+                return ['forbidden' => true];
+            }
+            if ($appointment->estado !== 'Programada') {
+                return ['state_conflict' => true];
+            }
+
+            $appointment->estado = 'Cancelada';
+            $appointment->save();
+            return ['appointment' => $appointment];
+        });
+
+        if ($result['not_found'] ?? false) {
+            return $this->json($response, ['error' => 'Cita no encontrada.'], 404);
+        }
+        if ($result['forbidden'] ?? false) {
+            return $this->json($response, ['error' => 'Solo puede cancelar sus propias citas.'], 403);
+        }
+        if ($result['state_conflict'] ?? false) {
+            return $this->json($response, ['error' => 'Solo se pueden cancelar citas programadas.'], 409);
+        }
+        $appointment = $result['appointment'];
+
+        return $this->json($response, ['data' => $appointment->toArray()], 200);
+    }
+
     public function updateEstado(Request $request, Response $response, array $args): Response
     {
         $id = filter_var($args['id'] ?? null, FILTER_VALIDATE_INT);
