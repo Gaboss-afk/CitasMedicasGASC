@@ -17,9 +17,14 @@ class Paciente {
     public function read(Request $request, Response $response, array $args): Response {
         $this->container->get('eloquent');
         if (isset($args['id'])) {
+            $id = filter_var($args['id'], FILTER_VALIDATE_INT);
+            if ($id === false || $id < 1) {
+                return $this->json($response, ['error' => 'El ID del paciente no es válido.'], 422);
+            }
+
             $paciente = PacienteModel::query()
-                ->select(['id', 'cedula', 'nombre_completo', 'fecha_nacimiento', 'telefono'])
-                ->find($args['id']);
+                ->select(['id', 'usuario_id', 'cedula', 'nombre_completo', 'fecha_nacimiento', 'telefono'])
+                ->find($id);
             if ($paciente === null) {
                 return $this->json($response, ['error' => 'Paciente no encontrado.'], 404);
             }
@@ -28,7 +33,7 @@ class Paciente {
         }
 
         $pacientes = PacienteModel::query()
-            ->select(['id', 'cedula', 'nombre_completo', 'fecha_nacimiento', 'telefono'])
+            ->select(['id', 'usuario_id', 'cedula', 'nombre_completo', 'fecha_nacimiento', 'telefono'])
             ->get()
             ->toArray();
         return $this->json($response, ['data' => $pacientes], 200);
@@ -53,6 +58,7 @@ class Paciente {
         $query = PacienteModel::query()
             ->select([
                 'pacientes.id',
+                'pacientes.usuario_id',
                 'pacientes.cedula',
                 'pacientes.nombre_completo',
                 'pacientes.fecha_nacimiento',
